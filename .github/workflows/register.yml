@@ -99,3 +99,69 @@ jobs:
           git add plan/history_*.jsonl
           git commit -m "IDごとの記録" || exit 0
           git pull --rebase && git push
+
+  # ── 寒川(2026-12 追加): 管理画面の寒川の確定(lottery_requests/samukawa_YYYY-MM)を受けて申し込む ──
+  samukawa_check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: 3.11
+      - name: 寒川の確定があるか確認
+        id: g
+        env:
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_PASSWORD: ${{ secrets.FIREBASE_PASSWORD }}
+          FLOW: register
+        run: python samukawa_flow.py gate >> "$GITHUB_OUTPUT"
+
+  samukawa:
+    needs: samukawa_check
+    if: needs.samukawa_check.outputs.run == '1'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 60
+    concurrency:
+      group: samukawa-flow
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      PLAYWRIGHT_BROWSERS_PATH: C:\actions-runner\tools\ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/home-setup
+      - name: 寒川の予約サイトに入れるか先に確認
+        run: |
+          code=$(curl -s -o /dev/null -m 30 -w "%{http_code}" -A "Mozilla/5.0" https://s-yoyaku.e-kanagawa.lg.jp/samukawa || echo 000)
+          echo "予約サイトの応答: $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::寒川の予約サイトに入れませんでした($code)。ログインせずに中止しました。"
+            exit 1
+          fi
+      - name: 寒川 登録(確定に足りない分を申し込む)
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NOTIFY_TO: ${{ secrets.RENMEI_MAIL || secrets.NOTIFY_TO }}
+          SAMUKAWA_ACCOUNTS: ${{ secrets.SAMUKAWA_ACCOUNTS }}
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_PASSWORD: ${{ secrets.FIREBASE_PASSWORD }}
+          FLOW_MODE: register
+          APPLY_MODE: ${{ vars.SAMUKAWA_MODE || 'dry' }}   # 本番にするときは設定 SAMUKAWA_MODE=run
+        run: python samukawa_flow.py
+      - name: 管理画面が読むファイルを保存
+        if: always()
+        run: |
+          ls plan/samukawa_flow_*.json >/dev/null 2>&1 || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          git add plan/samukawa_flow_*.json
+          git commit -m "寒川の申込状況(管理画面用)を保存" || exit 0
+          git pull --rebase -X theirs || { git rebase --abort; exit 1; }
+          git push

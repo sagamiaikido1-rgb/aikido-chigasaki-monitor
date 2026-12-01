@@ -336,7 +336,7 @@ def apply_one(page, d: date, start: str, confirm: bool = False):
 def verify(page, d: date, start: str, before: int) -> bool:
     """申込状況を読み直し、その枠の抽選申込が増えたかを確かめる。"""
     sk.open_lottery_list(page)
-    cards = sk.read_all_pages(page)
+    cards = sk.read_all_pages(page, max_pages=40)
     now = count_slot(cards, d, start)
     print(f"[本番] 申込状況で確認: この枠の申込 {before}件 → {now}件")
     return now > before
@@ -381,7 +381,7 @@ def main():
         try:
             sk.login(page, uid, pw)
             sk.open_lottery_list(page)
-            cards = sk.read_all_pages(page)
+            cards = sk.read_all_pages(page, max_pages=40)
             why = check_limits(cards, d.year, d.month, d.day, start)
             if why:
                 print(f"[中止] {why}")

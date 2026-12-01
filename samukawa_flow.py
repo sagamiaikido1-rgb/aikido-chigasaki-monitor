@@ -197,7 +197,7 @@ def read_state(browser, accounts, year, month):
             sk.login(page, uid, pw)
             names[i] = sk.header_name(page)
             sk.open_lottery_list(page)
-            cards = sk.read_all_pages(page)
+            cards = sk.read_all_pages(page, max_pages=40)
             mine = [c for c in cards if (c["year"], c["month"]) == (year, month) and c["kind"] == "抽選"
                     and sk.classify(c["status"], c["kind"]) not in ("取消", "落選")]
             used[i] = len(mine)
@@ -241,7 +241,7 @@ def apply_all(browser, accounts, adds, mode):
         try:
             sk.login(page, *acc[i])
             sk.open_lottery_list(page)
-            cards = sk.read_all_pages(page)
+            cards = sk.read_all_pages(page, max_pages=40)
             for d in ds:
                 x = date.fromisoformat(d)
                 why = sa.check_limits(cards, x.year, x.month, x.day, START)
@@ -252,7 +252,7 @@ def apply_all(browser, accounts, adds, mode):
                     r = sa.apply_one(page, x, START, confirm=(mode == "run"))
                     if r == "sent":
                         sk.open_lottery_list(page)
-                        cards = sk.read_all_pages(page)
+                        cards = sk.read_all_pages(page, max_pages=40)
                         ok = sa.count_slot(cards, x, START) > 0
                         lines.append(f"ID{i} {md(d)}: {'申込できました' if ok else '申込状況に載っていません(要確認)'}")
                         if ok:
