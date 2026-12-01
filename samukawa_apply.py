@@ -326,11 +326,39 @@ def apply_one(page, d: date, start: str, confirm: bool = False):
             raise RuntimeError(f"確認画面に「{w}」がないため、確定しません")
     if not btn.count() or btn.first.is_disabled():
         raise RuntimeError("「申込確定」を押せません(注意事項の印などを確かめてください)")
+    show_checks(page, "押す前")
     btn.first.click(timeout=10000)
     page.wait_for_timeout(4000)
+    show_checks(page, "押した後")
     clear_overlay(page, 5)
     print("[本番] 「申込確定」を押しました。画面:", headings(page))
+    show_labels(page)
     return "sent"
+
+
+_CHECK_JS = """() => {
+  const vis = e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
+  const boxes = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')].map(e => {
+    const box = e.closest('.v-input, label, div');
+    return ((box && box.innerText) || '').trim().slice(0, 25) + ' = ' + (e.checked || e.getAttribute('aria-checked') === 'true' ? '印あり' : '印なし');
+  });
+  const msgs = [...document.querySelectorAll('[role=alert], [role=alertdialog], [role=dialog], .v-snack__content, .v-messages__message, .v-alert, .error--text')]
+    .filter(vis).map(e => e.innerText.trim().replace(/\\s+/g, ' ').slice(0, 80)).filter(Boolean);
+  const words = (document.body.innerText.match(/[^\\n]*(エラー|できません|してください|必須|完了|受け付け)[^\\n]*/g) || []).map(t => t.trim().slice(0, 60));
+  return {boxes, msgs, words: [...new Set(words)].slice(0, 10)};
+}"""
+
+
+def show_checks(page, when):
+    """診断用: 確定の前後のチェックボックス・注意書き・メッセージ(個人情報の出ない部分だけ)。"""
+    try:
+        r = page.evaluate(_CHECK_JS)
+        hide = lambda xs: [re.sub(r"\d{5,}", "#", x) for x in xs if "さん" not in x]
+        print(f"[診断] {when} チェック:", hide(r["boxes"]))
+        print(f"[診断] {when} 表示:", hide(r["msgs"]))
+        print(f"[診断] {when} 文言:", hide(r["words"]))
+    except Exception as e:
+        print(f"[診断] {when} の確認に失敗({type(e).__name__})")
 
 
 def verify(page, d: date, start: str, before: int) -> bool:
