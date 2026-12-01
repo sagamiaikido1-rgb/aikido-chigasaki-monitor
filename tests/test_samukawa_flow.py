@@ -59,3 +59,9 @@ def test_fill_plan_keeps_current():
     p = sf.fill_plan([1, 2, 3, 4, 5], DAYS, {"2027-02-06": [2]}, {2: 1})
     assert p["2027-02-06"][0] == 2 and len(p["2027-02-06"]) == 2
     assert all(len(v) == 2 for v in p.values())
+
+
+def test_fill_plan_uses_fixed():
+    fixed = {"2027-02-06": [2, 1], "2027-02-13": [3, 4], "2027-02-20": [5, 2], "2027-02-27": [1, 4]}
+    p = sf.fill_plan([1, 2, 3, 4, 5], DAYS, {"2027-02-06": [2]}, {2: 1}, fixed=fixed)
+    assert p == fixed

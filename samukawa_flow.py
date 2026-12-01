@@ -77,12 +77,26 @@ def initial_plan(ids, days, per_day=BASE_PER_DAY, limit=MONTHLY_LIMIT, used=None
     return plan
 
 
-def fill_plan(ids, days, current, used, per_day=BASE_PER_DAY, limit=MONTHLY_LIMIT):
+def load_fixed(ym):
+    """代表とメールで決めた割り振り plan/samukawa_fixed_YYYY-MM.json ({"plan": {日付: [ID番号]}})。なければ None。"""
+    try:
+        with open(f"{OUT_DIR}/samukawa_fixed_{ym}.json", encoding="utf-8") as f:
+            return {d: [int(i) for i in v] for d, v in json.load(f)["plan"].items()}
+    except FileNotFoundError:
+        return None
+
+
+def fill_plan(ids, days, current, used, per_day=BASE_PER_DAY, limit=MONTHLY_LIMIT, fixed=None):
     """今の申込を残したまま、足りない日を per_day 件まで、使った回数の少ないIDで埋める(管理画面の「予定」)。"""
     used = dict(used)
     plan = {}
     for d in days:
         pick = list(current.get(d, []))
+        for i in (fixed or {}).get(d, []):
+            if i not in pick:
+                pick.append(i)
+                if i not in current.get(d, []):
+                    used[i] = used.get(i, 0) + 1
         while len(pick) < per_day:
             cand = [i for i in ids if i not in pick and used.get(i, 0) < limit]
             if not cand:
@@ -205,7 +219,9 @@ def read_state(browser, accounts, year, month):
     days = saturdays(year, month)
     current = {d: [] for d in days}
     used, names, counts, failed = {}, {}, {}, []
+    order = {uid: k + 1 for k, uid in enumerate(sorted((a[1] for a in accounts), key=lambda u: (len(u), u)))}
     for n, (i, uid, pw) in enumerate(accounts):
+        print(f"[ID{i}] 利用者番号の小さい順で{order[uid]}番目")
         if n:
             time.sleep(3)
         ctx = browser.new_context(locale="ja-JP", timezone_id="Asia/Tokyo", viewport={"width": 1280, "height": 1000})
@@ -296,7 +312,7 @@ def save_plan(ym, st, doc, adds_hint):
     days = st["days"]
     used = st["used"]
     ids = sorted(set(used) | set(i for v in st["current"].values() for i in v))
-    plan = fill_plan(ids, days, st["current"], used)
+    plan = fill_plan(ids, days, st["current"], used, fixed=load_fixed(ym))
     data = {
         "version": 1, "place": "samukawa", "ym": ym,
         "at": datetime.now(JST).strftime("%m/%d %H:%M"),
@@ -400,6 +416,10 @@ def main():
             sys.exit(1)
         fs_names(token, st["names"])
         ok_days, want = decided_days(doc, st["days"])
+        fixed = load_fixed(ym)
+        if fixed:   # 代表と決めた割り振りは、確定の中身より先に入れる(×の日を除く)
+            for d in ok_days:
+                want[d] = list(dict.fromkeys(fixed.get(d, []) + want.get(d, [])))
         rest = remaining(sorted(st["used"]), st["used"])
         hint = competition_adds(ok_days, st["current"], st["others"], rest)
 
@@ -412,8 +432,15 @@ def main():
                 adds = final_adds(ok_days, st["current"], st["others"], rest)
                 note = f"14日23:00:予備を{KEEP_FINAL}件残して、残りを見込みの低い日から配りました。"
             else:
-                adds = hint
-                note = "他団体の申込に合わせて、予備から足しました。"
+                adds = missing(want, st["current"]) if fixed else {}
+                cur2 = {d: st["current"][d] + adds.get(d, []) for d in st["days"]}
+                used2 = dict(st["used"])
+                for ids_ in adds.values():
+                    for i in ids_:
+                        used2[i] = used2.get(i, 0) + 1
+                for d, ids_ in competition_adds(ok_days, cur2, st["others"], remaining(sorted(st["used"]), used2)).items():
+                    adds.setdefault(d, []).extend(ids_)
+                note = "決めた割り振りのうち未申込の分と、他団体の申込に合わせた予備を申し込みました。"
         done, lines = apply_all(browser, accounts, adds, mode) if adds else ({}, [])
         browser.close()
 
