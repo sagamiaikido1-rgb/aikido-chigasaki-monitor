@@ -1,0 +1,307 @@
+# -*- coding: utf-8 -*-
+"""
+合気道:寒川(寒川総合体育館 武道場畳・土曜)の抽選申込を、1件だけ操作する。
+
+今は「試験(dry)」だけに対応している:
+  ログイン → 申込状況で今の申込数を確かめる → その日の空き状況の画面(直接URL)
+  → 3つの部屋(床＋畳・床・畳)の件数を読む → 「武道場畳」の指定の時間を選ぶ
+  → 抽選申込へ → 利用目的「合気道」・人数20人 → 支払方法(現金) → 確認
+  → 「注意事項を確認しました」→ **「申込確定」は押さずに止まる**
+  止まった画面のボタン名をログに出す(本番で押すボタンを確かめるため)。
+
+安全のため
+  - 本番(実際に申し込む)は、確定ボタンの名前を確かめてから別に作る。今は dry 以外は止める
+  - 申込前に、そのIDの今の申込数(月4件まで)と、同じ枠への重複を確かめる
+  - 寒川のサイトはほかの時間帯からの接続を断るため、ブラウザを日本時間・日本語にする
+  - ログには ID番号だけを出す(団体名・利用者番号は出さない)
+"""
+
+import os
+import re
+import sys
+import unicodedata
+from datetime import date
+from zoneinfo import ZoneInfo
+
+import samukawa as sk
+from samukawa import LoginFailed, show_labels
+
+JST = ZoneInfo("Asia/Tokyo")
+MONTHLY_LIMIT = 4          # 1つのIDで月4回まで
+ROOM = "武道場畳"
+ROOMS = ("武道場床＋畳", "武道場床", "武道場畳")
+STARTS = ("09:00", "12:00", "15:00", "18:00")
+PURPOSE = "合気道"
+PEOPLE = 20
+DAY_URL = (sk.BASE_URL + "/FacilityAvailability/Index/143219/0013"
+           "?rc=003&pt[0]=1&ptn=2&d={d}&sd={d}&ed={d}")
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", s or ""))
+
+
+# ---------------------------------------------------------------- 画面を使わない部分
+
+def check_limits(cards, year: int, month: int, day: int, start: str):
+    """このIDの申込一覧から、申し込めるかを確かめる。だめなら理由を返す。"""
+    mine = [c for c in cards if (c["year"], c["month"]) == (year, month) and c["kind"] == "抽選"
+            and sk.classify(c["status"], c["kind"]) not in ("取消", "落選")
+            and "取消" not in c["status"]]
+    if len(mine) >= MONTHLY_LIMIT:
+        return f"このIDは{month}月分をすでに{len(mine)}件申し込んでいます(上限{MONTHLY_LIMIT}件)"
+    same = [c for c in mine if c["day"] == day and c["start"] == start
+            and ROOM in c["facility"].replace(" ", "")]
+    if same:
+        return "このIDは同じ枠(武道場畳・同じ時間)にすでに申し込んでいます"
+    return ""
+
+
+def parse_count(text: str):
+    """件数のセルの文字(例「抽選 3 (1)」「3(1)」「2」)から (申込数, かっこの数) を読む。"""
+    t = norm(text)
+    paren = re.search(r"[(（](\d+)[)）]", t)
+    other = int(paren.group(1)) if paren else 0
+    rest = re.sub(r"[(（]\d+[)）]", "", t)
+    rest = re.sub(r"\d{1,2}:\d{2}", "", rest)
+    nums = re.findall(r"\d+", rest)
+    return (int(nums[0]) if nums else 0), other
+
+
+# 空き状況の表から、部屋の行と時間の列を探す。選ぶセルには data-pick を付ける
+_TABLE_JS = """([room, start, rooms]) => {
+  const norm = s => (s || '').normalize('NFKC').replace(/\\s+/g, '');
+  const rows = [...document.querySelectorAll('tr')];
+  let times = null;
+  const out = {};
+  let pick = null;
+  for (const tr of rows) {
+    const cells = [...tr.children];
+    const ts = cells.map(c => (norm(c.innerText).match(/^(\\d{1,2}):(\\d{2})/) || [])[0] || null);
+    if (ts.filter(Boolean).length >= 2) { times = ts.map(t => t && t.padStart(5, '0')); continue; }
+    if (!times || !cells.length) continue;
+    const name = norm(cells[0].innerText);
+    const hit = rooms.map(norm).filter(r => name.endsWith(r)).sort((a, b) => b.length - a.length)[0];
+    if (!hit) continue;
+    const off = cells.length - times.length;
+    const row = {};
+    times.forEach((t, i) => {
+      if (!t) return;
+      const c = cells[i + off];
+      if (!c) return;
+      const alt = [...c.querySelectorAll('img')].map(im => im.alt || im.title || '').join(' ');
+      row[t] = (alt + ' ' + c.innerText).trim().slice(0, 40);
+    });
+    out[hit] = row;
+    if (hit === norm(room)) {
+      const idx = times.indexOf(start);
+      const c = idx >= 0 ? cells[idx + off] : null;
+      if (c) {
+        const el = c.querySelector('a, input, button, label') || c;
+        el.setAttribute('data-pick', '1');
+        pick = {kind: el.tagName.toLowerCase(), html: el.outerHTML.replace(/\\d{5,}/g, '#').slice(0, 160)};
+      }
+    }
+  }
+  const seen = rows.map(tr => [...tr.children].slice(0, 3).map(c => norm(c.innerText).slice(0, 14)).join('|')).filter(Boolean).slice(0, 20);
+  return {rows: out, pick: pick, times: times, seen: seen};
+}"""
+
+
+def headings(page):
+    try:
+        hs_ = page.eval_on_selector_all("h1, h2, h3", "els => els.map(e => e.innerText.trim()).filter(Boolean)")
+        return [h for h in hs_ if not re.search(r"\d{5,}|さん", h)][:5]
+    except Exception:
+        return []
+
+
+def _click_any(page, names, timeout=8000):
+    for n in names:
+        if sk._click_text(page, n, exact=False, timeout=timeout):
+            return n
+        timeout = 2000
+    return None
+
+
+def read_day(page, d: date, start: str):
+    """その日の空き状況の画面を開き、3部屋の件数を読む。指定の枠に印を付ける。"""
+    page.goto(DAY_URL.format(d=d.isoformat()), wait_until="domcontentloaded", timeout=45000)
+    page.wait_for_timeout(3500)
+    res = page.evaluate(_TABLE_JS, [ROOM, start, list(ROOMS)])
+    counts = {r: {t: parse_count(x) for t, x in row.items()} for r, row in res["rows"].items()}
+    return res, counts
+
+
+# ---------------------------------------------------------------- 実行
+
+def fill_form(page):
+    """利用目的と人数を入れる。"""
+    done = False
+    for sel in page.locator("select").all():
+        try:
+            opts = sel.evaluate("s => [...s.options].map(o => o.text)")
+            hit = [o for o in opts if PURPOSE in o]
+            if hit:
+                sel.select_option(label=hit[0])
+                done = True
+                break
+        except Exception:
+            continue
+    if not done:
+        for loc in (page.get_by_role("radio", name=PURPOSE), page.get_by_label(PURPOSE), page.get_by_text(PURPOSE, exact=True)):
+            try:
+                if loc.count():
+                    loc.first.click(timeout=4000)
+                    done = True
+                    break
+            except Exception:
+                continue
+    if not done:
+        # 選択式でなく、文字を入れる欄かもしれない
+        try:
+            box = page.get_by_label(re.compile("利用目的")).first
+            box.fill(PURPOSE, timeout=4000)
+            done = True
+        except Exception:
+            pass
+    print(f"[試験] 利用目的「{PURPOSE}」: {'入れました' if done else '入れられませんでした'}")
+
+    ok = False
+    for loc in (page.get_by_label(re.compile("人数")), page.locator("input[type=number]")):
+        try:
+            if loc.count():
+                loc.first.fill(str(PEOPLE), timeout=4000)
+                ok = True
+                break
+        except Exception:
+            continue
+    print(f"[試験] 人数 {PEOPLE}人: {'入れました' if ok else '入れられませんでした'}")
+    return done and ok
+
+
+def dry_run(page, d: date, start: str):
+    res, counts = read_day(page, d, start)
+    if not res["rows"]:
+        print("[診断] 表の行:", res.get("seen"), "/ 時間:", res.get("times"))
+        raise RuntimeError("空き状況の表が読めませんでした")
+    for r in ROOMS:
+        row = counts.get(r)
+        if row:
+            print(f"[件数] {r}: " + " / ".join(f"{t} {n}件" + (f"(他面{o})" if o else "") for t, (n, o) in sorted(row.items())))
+            print(f"       (画面の文字: {res['rows'][r]})")
+    if not res.get("pick"):
+        raise RuntimeError(f"{ROOM} {start} の枠が見つかりません")
+    print(f"[試験] 枠 {d} {ROOM} {start} を選びます(部品: {res['pick']['html']})")
+    page.locator("[data-pick='1']").first.click(timeout=8000)
+    page.wait_for_timeout(1500)
+    show_labels(page)
+
+    step = _click_any(page, ["抽選申込へ", "確認", "次へ"])
+    if not step:
+        raise RuntimeError("枠を選んだあとのボタンが見つかりません")
+    page.wait_for_timeout(3000)
+    if step != "抽選申込へ":
+        print("[試験] 画面:", headings(page))
+        show_labels(page)
+        if not _click_any(page, ["抽選申込へ", "申込へ", "次へ"]):
+            raise RuntimeError("「抽選申込へ」が見つかりません")
+        page.wait_for_timeout(3000)
+    print("[試験] 画面:", headings(page))
+    body = norm(page.inner_text("body"))
+    if ROOM not in body:
+        raise RuntimeError(f"申込画面の部屋が「{ROOM}」ではありません。中止します")
+    show_labels(page)
+    fill_form(page)
+
+    if not _click_any(page, ["支払方法へ", "次へ"]):
+        raise RuntimeError("「支払方法へ」が見つかりません")
+    page.wait_for_timeout(3000)
+    print("[試験] 画面:", headings(page))
+    show_labels(page)
+    for loc in (page.get_by_role("radio", name=re.compile("現金")), page.get_by_label(re.compile("現金")),
+                page.get_by_text("現金", exact=False)):
+        try:
+            if loc.count():
+                loc.first.click(timeout=4000)
+                print("[試験] 支払方法「現金」を選びました")
+                break
+        except Exception:
+            continue
+
+    if not _click_any(page, ["確認", "次へ"]):
+        raise RuntimeError("支払方法のあとの「確認」が見つかりません")
+    page.wait_for_timeout(3000)
+    print("[試験] 画面:", headings(page))
+    body = norm(page.inner_text("body"))
+    for w in (ROOM, f"{d.month}/{d.day}", start.lstrip("0"), PURPOSE, "現金"):
+        print(f"       確認画面に「{w}」: {'あり' if norm(w) in body else 'なし'}")
+    for loc in (page.get_by_role("checkbox", name=re.compile("注意事項")), page.get_by_label(re.compile("注意事項")),
+                page.get_by_text(re.compile("注意事項を確認しました"))):
+        try:
+            if loc.count():
+                loc.first.check(timeout=4000)
+                print("[試験] 「注意事項を確認しました」に印を付けました")
+                break
+        except Exception:
+            try:
+                loc.first.click(timeout=4000)
+                print("[試験] 「注意事項を確認しました」を押しました")
+                break
+            except Exception:
+                continue
+    print("[試験] ここで止まります。この画面のボタンは押しません:")
+    show_labels(page)
+    has = page.get_by_role("button", name=re.compile("申込確定")).count()
+    print(f"[試験] 「申込確定」ボタン: {'あり' if has else '見つからず'}。申込はしていません。")
+
+
+def main():
+    from playwright.sync_api import sync_playwright
+
+    mode = os.environ.get("APPLY_MODE", "dry").strip()
+    if mode != "dry":
+        print("[エラー] 今は試験(dry)だけに対応しています。本番は確定ボタンを確かめてから作ります")
+        sys.exit(1)
+    try:
+        idx = int(os.environ["APPLY_ID"])
+        d = date.fromisoformat(os.environ["APPLY_DATE"].strip())
+        start = os.environ.get("APPLY_START", "12:00").strip()
+        assert start in STARTS
+    except Exception:
+        print("[エラー] ID番号・日付(例 2027-02-13)・開始時刻(例 12:00)を正しく入れてください")
+        sys.exit(1)
+    if d.weekday() != 5:
+        print("[エラー] 土曜日ではありません")
+        sys.exit(1)
+
+    accounts = {i: (uid, pw) for i, uid, pw in sk.load_accounts()}
+    if idx not in accounts:
+        print(f"[エラー] ID{idx} は登録されていません(登録数 {len(accounts)})")
+        sys.exit(1)
+    uid, pw = accounts[idx]
+    print(f"[試験] ID{idx} / {d.isoformat()}(土) {ROOM} {start} / モード {mode}")
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        ctx = browser.new_context(locale="ja-JP", timezone_id="Asia/Tokyo", viewport={"width": 1280, "height": 1000})
+        page = ctx.new_page()
+        try:
+            sk.login(page, uid, pw)
+            sk.open_lottery_list(page)
+            cards = sk.read_all_pages(page)
+            why = check_limits(cards, d.year, d.month, d.day, start)
+            if why:
+                print(f"[中止] {why}")
+                sys.exit(1)
+            dry_run(page, d, start)
+        except LoginFailed:
+            print(f"[エラー] ID{idx} でログインできませんでした(再試行はしません)")
+            sys.exit(1)
+        finally:
+            ctx.close()
+            browser.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -15,6 +15,9 @@ on:
       send_mail:
         description: 1=結果をメールでも送る 0=ログだけ
         default: "1"
+      test_apply:
+        description: (開発用)申込の試験。「ID番号 日付 開始」例「2 2027-02-13 12:00」。申込確定の手前で止まり、申込はしない
+        default: ""
 
 # 2つ続けて頼まれても、順番に1つずつ動かす(結果の保存がぶつからないように)
 concurrency:
@@ -45,7 +48,17 @@ jobs:
             echo "::error::寒川の予約サイトに入れませんでした($code)。ログインせずに中止しました。"
             exit 1
           fi
+      - name: 申込の試験(確定の手前で止まる)
+        if: ${{ github.event.inputs.test_apply != '' }}
+        env:
+          SAMUKAWA_ACCOUNTS: ${{ secrets.SAMUKAWA_ACCOUNTS }}
+          TEST_APPLY: ${{ github.event.inputs.test_apply }}
+          APPLY_MODE: dry
+        run: |
+          set -- $TEST_APPLY
+          APPLY_ID="$1" APPLY_DATE="$2" APPLY_START="${3:-12:00}" python samukawa_apply.py
       - name: 集計
+        if: ${{ github.event.inputs.test_apply == '' }}
         env:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
@@ -55,7 +68,7 @@ jobs:
           SEND_MAIL: ${{ github.event.inputs.send_mail || '1' }}
         run: python samukawa.py
       - name: 取込用ファイルを保存(管理画面の抽選取込タブが読み込む)
-        if: always()
+        if: ${{ always() && github.event.inputs.test_apply == '' }}
         run: |
           ls summary/samukawa/*.json >/dev/null 2>&1 || exit 0
           git config user.name "github-actions[bot]"
