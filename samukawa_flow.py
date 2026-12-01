@@ -10,7 +10,10 @@
   - 14日は23:00に、予備を2件だけ残して、見込みの低い日から順に残りを配る。
     そのあと23:30と23:45にもう一度読み、新しく入った他団体の数だけ足す(締切は23:59)
   - 代表は管理画面「🗳 抽選申込」の寒川で、土曜ごとに○×を付けて確定する
-    (Firestore lottery_requests/samukawa_YYYY-MM)。×の日には足さない。確定がなければ全部○として扱う
+    (Firestore lottery_requests/samukawa_YYYY-MM)。×の日には足さない。
+    代表の確定がない月は、自動では何も申し込まない(12/2 決定。確定を受けてから申し込むのが礼儀)。
+    例外: 代表とメールで決めた割り振り plan/samukawa_fixed_YYYY-MM.json がある月(2027年2月分)
+  - 案は前の月の20日以降に前もって作る(管理画面で1日より前に確定できる)。確定の申込は1日5時から
 
 モード(環境変数 FLOW_MODE)
   check    : 全IDの申込と各土曜の件数を読み、plan/samukawa_flow_YYYY-MM.json を作る(読むだけ)
@@ -50,10 +53,16 @@ def saturdays(year: int, month: int):
     return out
 
 
-def target_month(today: date):
-    """申込期間(1〜14日)なら2か月先の (年, 月)。そうでなければ None。"""
+def target_month(today: date, early: bool = False):
+    """申込期間(1〜14日)なら2か月先の (年, 月)。そうでなければ None。
+    early=True(案を前もって作る check だけ)のときは、20日以降なら次の申込期間の月(3か月先)を返す。"""
     if today.day > 14:
-        return None
+        if not (early and today.day >= 20):
+            return None
+        y, m = today.year, today.month + 3
+        if m > 12:
+            y, m = y + 1, m - 12
+        return y, m
     y, m = today.year, today.month + 2
     if m > 12:
         y, m = y + 1, m - 12
@@ -359,6 +368,10 @@ def gate():
     except Exception as e:
         print(f"::warning::確定を読めませんでした({rg.err_text(e)})", file=sys.stderr)
         doc = None
+    now = datetime.now(JST)
+    if now.day == 1 and now.hour < 5:   # 申込の受付は1日5時から。確定はそれまで待たせておく
+        print("run=0")
+        return
     print("run=" + ("1" if doc and doc.get("status") == "承認済み" else "0"))
 
 
@@ -375,7 +388,7 @@ def main():
     if ym:
         year, month = (int(x) for x in ym.split("-"))
     else:
-        t = target_month(datetime.now(JST).date())
+        t = target_month(datetime.now(JST).date(), early=(flow == "check"))
         if not t:
             print("申込期間(1〜14日)ではないため、何もしません")
             return
@@ -425,6 +438,9 @@ def main():
         if flow == "register":
             adds = missing(want, st["current"])
             note = "管理画面の確定を受けて申し込みました。"
+        elif flow == "auto" and not (fixed or (doc and doc.get("days"))):
+            note = "代表の確定がまだないため、申し込んでいません(件数を読んだだけ)。"
+            print("[注意] 代表の確定がまだないため、申し込みません")
         elif flow == "auto":
             if step == "final":
                 adds = final_adds(ok_days, st["current"], st["others"], rest)

@@ -65,3 +65,10 @@ def test_fill_plan_uses_fixed():
     fixed = {"2027-02-06": [2, 1], "2027-02-13": [3, 4], "2027-02-20": [5, 2], "2027-02-27": [1, 4]}
     p = sf.fill_plan([1, 2, 3, 4, 5], DAYS, {"2027-02-06": [2]}, {2: 1}, fixed=fixed)
     assert p == fixed
+
+
+def test_target_month_early():
+    assert sf.target_month(date(2026, 12, 25)) is None
+    assert sf.target_month(date(2026, 12, 25), early=True) == (2027, 3)
+    assert sf.target_month(date(2026, 11, 20), early=True) == (2027, 2)
+    assert sf.target_month(date(2026, 12, 16), early=True) is None
