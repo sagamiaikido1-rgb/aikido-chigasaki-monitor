@@ -16,7 +16,7 @@ on:
         description: 1=結果をメールでも送る 0=ログだけ
         default: "1"
       test_apply:
-        description: (開発用)申込の試験。「ID番号 日付 開始」例「2 2027-02-13 12:00」。申込確定の手前で止まり、申込はしない
+        description: (開発用)申込の試験。「ID番号 日付 開始」例「2 2027-02-13 12:00」。申込確定の手前で止まり、申込はしない。「check」なら申込状況を読むだけ
         default: ""
 
 # 2つ続けて頼まれても、順番に1つずつ動かす(結果の保存がぶつからないように)
@@ -49,7 +49,7 @@ jobs:
             exit 1
           fi
       - name: 申込の試験(確定の手前で止まる)
-        if: ${{ github.event.inputs.test_apply != '' }}
+        if: ${{ github.event.inputs.test_apply != '' && github.event.inputs.test_apply != 'check' }}
         env:
           SAMUKAWA_ACCOUNTS: ${{ secrets.SAMUKAWA_ACCOUNTS }}
           TEST_APPLY: ${{ github.event.inputs.test_apply }}
@@ -57,6 +57,16 @@ jobs:
         run: |
           set -- $TEST_APPLY
           APPLY_ID="$1" APPLY_DATE="$2" APPLY_START="${3:-12:00}" python samukawa_apply.py
+      - name: 申込状況の読み取り(試験。読むだけ)
+        if: ${{ github.event.inputs.test_apply == 'check' }}
+        env:
+          SAMUKAWA_ACCOUNTS: ${{ secrets.SAMUKAWA_ACCOUNTS }}
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_PASSWORD: ${{ secrets.FIREBASE_PASSWORD }}
+          FLOW_MODE: check
+          FLOW_MONTH: ${{ github.event.inputs.month }}
+          SEND_MAIL: "0"
+        run: python samukawa_flow.py
       - name: 集計
         if: ${{ github.event.inputs.test_apply == '' }}
         env:

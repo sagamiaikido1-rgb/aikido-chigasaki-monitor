@@ -2,15 +2,15 @@
 """
 合気道:寒川(寒川総合体育館 武道場畳・土曜)の抽選申込を、1件だけ操作する。
 
-今は「試験(dry)」だけに対応している:
+モード dry(試験)と run(本番)がある。どちらも次の順に進む:
   ログイン → 申込状況で今の申込数を確かめる → その日の空き状況の画面(直接URL)
   → 3つの部屋(床＋畳・床・畳)の件数を読む → 「武道場畳」の指定の時間を選ぶ
   → 抽選申込へ → 利用目的「合気道」・人数20人 → 支払方法(現金) → 確認
-  → 「注意事項を確認しました」→ **「申込確定」は押さずに止まる**
-  止まった画面のボタン名をログに出す(本番で押すボタンを確かめるため)。
+  → 「注意事項を確認しました」→ dry はここで止まる。run は確認画面の内容を確かめてから「申込確定」を押し、
+  申込状況を読み直して、その枠の申込が増えたことを確かめる(2026-12-01 に dry で確認済み)。
 
 安全のため
-  - 本番(実際に申し込む)は、確定ボタンの名前を確かめてから別に作る。今は dry 以外は止める
+  - 本番(run)は、管理画面で代表が確定した計画からだけ動かす(試験の入力欄からは dry しか動かない)
   - 申込前に、そのIDの今の申込数(月4件まで)と、同じ枠への重複を確かめる
   - 寒川のサイトはほかの時間帯からの接続を断るため、ブラウザを日本時間・日本語にする
   - ログには ID番号だけを出す(団体名・利用者番号は出さない)
@@ -230,7 +230,8 @@ def fill_form(page):
     return done and ok
 
 
-def dry_run(page, d: date, start: str):
+def apply_one(page, d: date, start: str, confirm: bool = False):
+    """1件を申込確定の画面まで進める。confirm=True のときだけ「申込確定」を押す。"""
     res, counts = read_day(page, d, start)
     if not res["rows"]:
         print("[診断] 表の行:", res.get("seen"))
@@ -315,16 +316,44 @@ def dry_run(page, d: date, start: str):
                 continue
     print("[試験] ここで止まります。この画面のボタンは押しません:")
     show_labels(page)
-    has = page.get_by_role("button", name=re.compile("申込確定")).count()
-    print(f"[試験] 「申込確定」ボタン: {'あり' if has else '見つからず'}。申込はしていません。")
+    btn = page.get_by_role("button", name=re.compile("申込確定"))
+    if not confirm:
+        print(f"[試験] 「申込確定」ボタン: {'あり' if btn.count() else '見つからず'}。申込はしていません。")
+        return "dry"
+    body = norm(page.inner_text("body"))
+    for w in (ROOM, f"{d.month}/{d.day}", start.lstrip("0")):
+        if norm(w) not in body:
+            raise RuntimeError(f"確認画面に「{w}」がないため、確定しません")
+    if not btn.count() or btn.first.is_disabled():
+        raise RuntimeError("「申込確定」を押せません(注意事項の印などを確かめてください)")
+    btn.first.click(timeout=10000)
+    page.wait_for_timeout(4000)
+    clear_overlay(page, 5)
+    print("[本番] 「申込確定」を押しました。画面:", headings(page))
+    return "sent"
+
+
+def verify(page, d: date, start: str, before: int) -> bool:
+    """申込状況を読み直し、その枠の抽選申込が増えたかを確かめる。"""
+    sk.open_lottery_list(page)
+    cards = sk.read_all_pages(page)
+    now = count_slot(cards, d, start)
+    print(f"[本番] 申込状況で確認: この枠の申込 {before}件 → {now}件")
+    return now > before
+
+
+def count_slot(cards, d: date, start: str) -> int:
+    return len([c for c in cards if (c["year"], c["month"], c["day"]) == (d.year, d.month, d.day)
+                and c["start"] == start and c["kind"] == "抽選" and ROOM in c["facility"].replace(" ", "")
+                and sk.classify(c["status"], c["kind"]) not in ("取消", "落選")])
 
 
 def main():
     from playwright.sync_api import sync_playwright
 
     mode = os.environ.get("APPLY_MODE", "dry").strip()
-    if mode != "dry":
-        print("[エラー] 今は試験(dry)だけに対応しています。本番は確定ボタンを確かめてから作ります")
+    if mode not in ("dry", "run"):
+        print("[エラー] モードは dry(試験)か run(本番)です")
         sys.exit(1)
     try:
         idx = int(os.environ["APPLY_ID"])
@@ -357,7 +386,13 @@ def main():
             if why:
                 print(f"[中止] {why}")
                 sys.exit(1)
-            dry_run(page, d, start)
+            before = count_slot(cards, d, start)
+            r = apply_one(page, d, start, confirm=(mode == "run"))
+            if r == "sent":
+                if not verify(page, d, start, before):
+                    print("[エラー] 申込状況に載っていません。画面で確かめてください")
+                    sys.exit(1)
+                print("[本番] 申込できました")
         except LoginFailed:
             print(f"[エラー] ID{idx} でログインできませんでした(再試行はしません)")
             sys.exit(1)
