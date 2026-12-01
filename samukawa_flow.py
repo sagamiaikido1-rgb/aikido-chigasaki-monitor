@@ -77,6 +77,23 @@ def initial_plan(ids, days, per_day=BASE_PER_DAY, limit=MONTHLY_LIMIT, used=None
     return plan
 
 
+def fill_plan(ids, days, current, used, per_day=BASE_PER_DAY, limit=MONTHLY_LIMIT):
+    """今の申込を残したまま、足りない日を per_day 件まで、使った回数の少ないIDで埋める(管理画面の「予定」)。"""
+    used = dict(used)
+    plan = {}
+    for d in days:
+        pick = list(current.get(d, []))
+        while len(pick) < per_day:
+            cand = [i for i in ids if i not in pick and used.get(i, 0) < limit]
+            if not cand:
+                break
+            i = min(cand, key=lambda i: (used.get(i, 0), i))
+            pick.append(i)
+            used[i] = used.get(i, 0) + 1
+        plan[d] = pick
+    return plan
+
+
 def chance(ours: int, others: int) -> float:
     return 1.0 if ours + others == 0 else ours / (ours + others)
 
@@ -279,7 +296,7 @@ def save_plan(ym, st, doc, adds_hint):
     days = st["days"]
     used = st["used"]
     ids = sorted(set(used) | set(i for v in st["current"].values() for i in v))
-    plan = initial_plan(ids, days) if not any(st["current"].values()) else {d: st["current"][d] for d in days}
+    plan = fill_plan(ids, days, st["current"], used)
     data = {
         "version": 1, "place": "samukawa", "ym": ym,
         "at": datetime.now(JST).strftime("%m/%d %H:%M"),
