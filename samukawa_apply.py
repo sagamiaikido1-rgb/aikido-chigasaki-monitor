@@ -83,17 +83,25 @@ _TABLE_JS = """([room, start, rooms]) => {
     const hit = rooms.map(norm).filter(r => name.includes(r)).sort((a, b) => b.length - a.length)[0];
     if (!hit) continue;
     const row = {};
+    // 枠は1つのセルの中に並んでいる。「N時からM時」をちょうど1つ含む、いちばん外側の部品を1枠とみなす
+    const cnt = el => (norm(el.innerText).match(/\\d{1,2}時から\\d{1,2}時/g) || []).length;
+    const slots = [];
     for (const c of cells.slice(1)) {
+      if (cnt(c) === 1) { slots.push(c); continue; }
+      for (const e of c.querySelectorAll('*')) {
+        if (cnt(e) === 1 && e.parentElement && cnt(e.parentElement) > 1) slots.push(e);
+      }
+    }
+    for (const c of slots) {
       const t = norm(c.innerText);
       const m = t.match(/(\\d{1,2})時から(\\d{1,2})時/);
-      if (!m) continue;
       const key = String(m[1]).padStart(2, '0') + ':00';
       const alt = [...c.querySelectorAll('img')].map(im => im.alt || im.title || '').join(' ');
       row[key] = (t.replace(m[0], '') + ' ' + alt).trim().slice(0, 60);
       if (hit === norm(room) && parseInt(m[1], 10) === sh) {
-        const el = c.querySelector('a, button, input, label') || c;
+        const el = c.matches('a, button, input, label') ? c : (c.querySelector('a, button, input, label') || c.closest('a, button') || c);
         el.setAttribute('data-pick', '1');
-        pick = {kind: el.tagName.toLowerCase(), html: el.outerHTML.replace(/\\d{5,}/g, '#').slice(0, 200)};
+        pick = {kind: el.tagName.toLowerCase(), html: el.outerHTML.replace(/\\d{5,}/g, '#').slice(0, 300)};
       }
     }
     out[hit] = row;
