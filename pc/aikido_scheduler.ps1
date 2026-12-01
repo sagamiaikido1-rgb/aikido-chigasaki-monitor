@@ -37,6 +37,10 @@ $Jobs = @(
   @{ Name='見込みの確認(15日 9・15時)';   Wf='flow.yml';      Days=@(15);        Times=@('09:00','15:00'); CatchUp=1; Inputs=@{ cmd='check' } }
   @{ Name='未承認分の自動登録(15日21時)'; Wf='flow.yml';      Days=@(15);        Times=@('21:00'); CatchUp=1;     Inputs=@{ cmd='auto21' } }
   @{ Name='予備の使い切り(15日22:45)';     Wf='flow.yml';      Days=@(15);        Times=@('22:45'); CatchUp=0.5;   Inputs=@{ cmd='final' } }
+  @{ Name='寒川 申込状況(1日5時)';      Wf='samukawa_flow.yml'; Days=@(1);   Times=@('05:10'); CatchUp=2;   Inputs=@{ flow='check' } }
+  @{ Name='寒川 予備を足す(毎日23:30)'; Wf='samukawa_flow.yml'; Days=@(1..13); Times=@('23:30'); CatchUp=0.4; Inputs=@{ flow='auto'; step='daily' } }
+  @{ Name='寒川 予備を配る(14日23時)'; Wf='samukawa_flow.yml'; Days=@(14);   Times=@('23:00'); CatchUp=0.4; Inputs=@{ flow='auto'; step='final' } }
+  @{ Name='寒川 最後の追加(14日)';     Wf='samukawa_flow.yml'; Days=@(14);   Times=@('23:30','23:45'); CatchUp=0.2; Inputs=@{ flow='auto'; step='last' } }
   @{ Name='落選枠の空きチェック';        Wf='lottery.yml';   Days=@();          Times=@('21:15'); CatchUp=6;     Inputs=@{} }
 )
 

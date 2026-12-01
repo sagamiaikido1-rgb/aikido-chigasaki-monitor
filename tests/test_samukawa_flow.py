@@ -1,0 +1,55 @@
+from datetime import date
+import samukawa_flow as sf
+
+DAYS = sf.saturdays(2027, 2)
+
+
+def test_saturdays():
+    assert DAYS == ["2027-02-06", "2027-02-13", "2027-02-20", "2027-02-27"]
+
+
+def test_target_month():
+    assert sf.target_month(date(2026, 12, 1)) == (2027, 2)
+    assert sf.target_month(date(2026, 12, 14)) == (2027, 2)
+    assert sf.target_month(date(2026, 12, 15)) is None
+    assert sf.target_month(date(2026, 11, 3)) == (2027, 1)
+
+
+def test_initial_plan_fair():
+    p = sf.initial_plan([1, 2, 3, 4, 5], DAYS)
+    assert all(len(v) == 2 and len(set(v)) == 2 for v in p.values())
+    cnt = {}
+    for v in p.values():
+        for i in v:
+            cnt[i] = cnt.get(i, 0) + 1
+    assert max(cnt.values()) - min(cnt.values()) <= 1
+
+
+def test_competition_adds_one_per_rival():
+    cur = {d: [1, 2] for d in DAYS}
+    rest = {1: 2, 2: 2, 3: 4, 4: 4, 5: 4}
+    adds = sf.competition_adds(DAYS, cur, {"2027-02-13": 2}, rest)
+    assert list(adds) == ["2027-02-13"] and len(adds["2027-02-13"]) == 2
+    assert not set(adds["2027-02-13"]) & {1, 2}
+
+
+def test_competition_skips_x_days():
+    cur = {d: [1, 2] for d in DAYS}
+    adds = sf.competition_adds(["2027-02-06"], cur, {"2027-02-13": 3}, {3: 4})
+    assert adds == {}
+
+
+def test_final_keeps_two_and_goes_to_low_chance_first():
+    cur = {d: [1, 2] for d in DAYS}
+    rest = {1: 0, 2: 0, 3: 3, 4: 2, 5: 0}   # 予備5件
+    adds = sf.final_adds(DAYS, cur, {"2027-02-20": 3}, rest)
+    assert sum(len(v) for v in adds.values()) == 3
+    assert "2027-02-20" in adds
+
+
+def test_decided_and_missing():
+    doc = {"days": {"2027-02-06": {"ok": True, "ids": [1, 2]}, "2027-02-13": {"ok": False, "ids": []}}}
+    ok, want = sf.decided_days(doc, DAYS)
+    assert "2027-02-13" not in ok and "2027-02-20" in ok
+    assert sf.missing(want, {"2027-02-06": [1]}) == {"2027-02-06": [2]}
+    assert sf.decided_days(None, DAYS)[0] == DAYS
