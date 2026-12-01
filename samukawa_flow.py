@@ -260,7 +260,8 @@ def read_state(browser, accounts, year, month):
 
 
 def apply_all(browser, accounts, adds, mode):
-    """{日: [ID]} を申し込む。IDごとにまとめてログインし、最後に申込状況で確かめる。結果の行を返す。"""
+    """{日: [ID]} を1件ずつ申し込む。1件ごとにログインし直す(途中の申込が残ったまま次へ進まないため)。
+    申込のあとは申込状況を読み直して確かめる。結果の行を返す。"""
     import samukawa as sk
     import samukawa_apply as sa
     acc = {i: (uid, pw) for i, uid, pw in accounts}
@@ -269,38 +270,35 @@ def apply_all(browser, accounts, adds, mode):
         if i not in acc:
             lines.append(f"ID{i}: 登録されていません")
             continue
-        ctx = browser.new_context(locale="ja-JP", timezone_id="Asia/Tokyo", viewport={"width": 1280, "height": 1000})
-        page = ctx.new_page()
-        try:
-            sk.login(page, *acc[i])
-            sk.open_lottery_list(page)
-            cards = sk.read_all_pages(page, max_pages=40)
-            for d in ds:
-                x = date.fromisoformat(d)
+        for d in ds:
+            x = date.fromisoformat(d)
+            ctx = browser.new_context(locale="ja-JP", timezone_id="Asia/Tokyo", viewport={"width": 1280, "height": 1000})
+            page = ctx.new_page()
+            try:
+                sk.login(page, *acc[i])
+                sk.open_lottery_list(page)
+                cards = sk.read_all_pages(page, max_pages=40)
                 why = sa.check_limits(cards, x.year, x.month, x.day, START)
                 if why:
                     lines.append(f"ID{i} {md(d)}: 見送り({why})")
                     continue
-                try:
-                    r = sa.apply_one(page, x, START, confirm=(mode == "run"))
-                    if r == "sent":
-                        sk.open_lottery_list(page)
-                        cards = sk.read_all_pages(page, max_pages=40)
-                        ok = sa.count_slot(cards, x, START) > 0
-                        lines.append(f"ID{i} {md(d)}: {'申込できました' if ok else '申込状況に載っていません(要確認)'}")
-                        if ok:
-                            done.setdefault(d, []).append(i)
-                    else:
-                        lines.append(f"ID{i} {md(d)}: 試験(確定の手前で止めました)")
-                except Exception as e:
-                    lines.append(f"ID{i} {md(d)}: 失敗({type(e).__name__})")
-        except sk.LoginFailed:
-            lines.append(f"ID{i}: ログインできませんでした")
-        except Exception as e:
-            lines.append(f"ID{i}: 失敗({type(e).__name__})")
-        finally:
-            ctx.close()
-        time.sleep(3)
+                before = sa.count_slot(cards, x, START)
+                r = sa.apply_one(page, x, START, confirm=(mode == "run"))
+                if r == "sent":
+                    ok = sa.verify(page, x, START, before)
+                    lines.append(f"ID{i} {md(d)}: {'申込できました' if ok else '申込状況に載っていません(要確認)'}")
+                    if ok:
+                        done.setdefault(d, []).append(i)
+                else:
+                    lines.append(f"ID{i} {md(d)}: 試験(確定の手前で止めました)")
+            except sk.LoginFailed:
+                lines.append(f"ID{i}: ログインできませんでした")
+                break
+            except Exception as e:
+                lines.append(f"ID{i} {md(d)}: 失敗({type(e).__name__}: {str(e)[:60]})")
+            finally:
+                ctx.close()
+            time.sleep(3)
     for ln in lines:
         print("[申込]", ln)
     return done, lines

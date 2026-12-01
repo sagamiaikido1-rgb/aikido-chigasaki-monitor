@@ -300,21 +300,9 @@ def apply_one(page, d: date, start: str, confirm: bool = False):
     body = norm(page.inner_text("body"))
     for w in (ROOM, f"{d.month}/{d.day}", start.lstrip("0"), PURPOSE, "現金"):
         print(f"       確認画面に「{w}」: {'あり' if norm(w) in body else 'なし'}")
-    for loc in (page.get_by_role("checkbox", name=re.compile("注意事項")), page.get_by_label(re.compile("注意事項")),
-                page.get_by_text(re.compile("注意事項を確認しました"))):
-        try:
-            if loc.count():
-                loc.first.check(timeout=4000)
-                print("[試験] 「注意事項を確認しました」に印を付けました")
-                break
-        except Exception:
-            try:
-                loc.first.click(timeout=4000)
-                print("[試験] 「注意事項を確認しました」を押しました")
-                break
-            except Exception:
-                continue
-    print("[試験] ここで止まります。この画面のボタンは押しません:")
+    if not tick_notice(page):
+        raise RuntimeError("「注意事項を確認しました」に印を付けられませんでした")
+    print("[試験] 確定の画面まで来ました:")
     show_labels(page)
     btn = page.get_by_role("button", name=re.compile("申込確定"))
     if not confirm:
@@ -326,11 +314,79 @@ def apply_one(page, d: date, start: str, confirm: bool = False):
             raise RuntimeError(f"確認画面に「{w}」がないため、確定しません")
     if not btn.count() or btn.first.is_disabled():
         raise RuntimeError("「申込確定」を押せません(注意事項の印などを確かめてください)")
+    show_checks(page, "押す前")
     btn.first.click(timeout=10000)
     page.wait_for_timeout(4000)
+    show_checks(page, "押した後")
     clear_overlay(page, 5)
     print("[本番] 「申込確定」を押しました。画面:", headings(page))
+    show_labels(page)
     return "sent"
+
+
+_NOTICE_JS = """() => {
+  // 「注意事項を確認しました」のチェックボックスに目印を付け、今の状態を返す
+  const e = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')]
+    .find(x => ((x.closest('.v-input, label, div') || {}).innerText || '').includes('注意事項を確認しました'));
+  if (!e) return null;
+  e.setAttribute('data-notice', '1');
+  const box = e.closest('.v-input') || e.parentElement;
+  if (box) box.setAttribute('data-notice-box', '1');
+  const lab = e.id ? document.querySelector(`label[for="${e.id}"]`) : null;
+  if (lab) lab.setAttribute('data-notice-label', '1');
+  return e.checked || e.getAttribute('aria-checked') === 'true';
+}"""
+
+
+def tick_notice(page) -> bool:
+    """「注意事項を確認しました」に印を付け、本当に付いたかを確かめる(2026-12-01: 文字を押すだけでは付かなかった)。"""
+    state = page.evaluate(_NOTICE_JS)
+    if state is None:
+        print("[診断] 「注意事項を確認しました」のチェックボックスが見つかりません")
+        return False
+    tries = [
+        ("ラベル", lambda: page.locator("[data-notice-label='1']").first.click(timeout=4000)),
+        ("丸印", lambda: page.locator("[data-notice-box='1'] .v-input--selection-controls__ripple").first.click(timeout=4000)),
+        ("チェックボックス", lambda: page.locator("[data-notice='1']").first.check(timeout=4000, force=True)),
+        ("囲み", lambda: page.locator("[data-notice-box='1'] .v-input__slot").first.click(timeout=4000)),
+    ]
+    for name, act in tries:
+        if state:
+            break
+        try:
+            act()
+            page.wait_for_timeout(600)
+        except Exception:
+            pass
+        state = page.evaluate(_NOTICE_JS)
+        if state:
+            print(f"[試験] 「注意事項を確認しました」に印を付けました({name})")
+    return bool(state)
+
+
+_CHECK_JS = """() => {
+  const vis = e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed';
+  const boxes = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')].map(e => {
+    const box = e.closest('.v-input, label, div');
+    return ((box && box.innerText) || '').trim().slice(0, 25) + ' = ' + (e.checked || e.getAttribute('aria-checked') === 'true' ? '印あり' : '印なし');
+  });
+  const msgs = [...document.querySelectorAll('[role=alert], [role=alertdialog], [role=dialog], .v-snack__content, .v-messages__message, .v-alert, .error--text')]
+    .filter(vis).map(e => e.innerText.trim().replace(/\\s+/g, ' ').slice(0, 80)).filter(Boolean);
+  const words = (document.body.innerText.match(/[^\\n]*(エラー|できません|してください|必須|完了|受け付け)[^\\n]*/g) || []).map(t => t.trim().slice(0, 60));
+  return {boxes, msgs, words: [...new Set(words)].slice(0, 10)};
+}"""
+
+
+def show_checks(page, when):
+    """診断用: 確定の前後のチェックボックス・注意書き・メッセージ(個人情報の出ない部分だけ)。"""
+    try:
+        r = page.evaluate(_CHECK_JS)
+        hide = lambda xs: [re.sub(r"\d{5,}", "#", x) for x in xs if "さん" not in x]
+        print(f"[診断] {when} チェック:", hide(r["boxes"]))
+        print(f"[診断] {when} 表示:", hide(r["msgs"]))
+        print(f"[診断] {when} 文言:", hide(r["words"]))
+    except Exception as e:
+        print(f"[診断] {when} の確認に失敗({type(e).__name__})")
 
 
 def verify(page, d: date, start: str, before: int) -> bool:
