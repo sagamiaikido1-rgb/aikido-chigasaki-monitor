@@ -167,6 +167,32 @@ def read_day(page, d: date, start: str):
 
 # ---------------------------------------------------------------- 実行
 
+_FORM_JS = """() => [...document.querySelectorAll('input, select, textarea, [role=combobox], [role=button][aria-haspopup]')]
+  .filter(e => e.offsetParent !== null)
+  .map(e => {
+    const box = e.closest('.v-input, .v-text-field, .v-select, fieldset, tr, div');
+    const lab = (box && box.querySelector('label, legend, th') || {}).innerText || e.getAttribute('aria-label') || e.name || '';
+    return [e.tagName.toLowerCase() + (e.type ? ':' + e.type : ''), lab.trim().slice(0, 20),
+            (e.value || '').slice(0, 20), e.checked ? 'on' : '', e.disabled ? 'disabled' : '', e.required ? 'req' : ''].join(' | ');
+  })"""
+
+
+def show_form(page):
+    """診断用:入力欄の種類・見出し・入った値をログに出す(申込の内容だけで、個人情報は入らない画面)。"""
+    try:
+        for x in page.evaluate(_FORM_JS)[:25]:
+            print("[診断] 欄:", x)
+        b = page.get_by_role("button", name=re.compile("支払方法へ"))
+        if b.count():
+            print("[診断] 「支払方法へ」:", "押せない" if b.first.is_disabled() else "押せる")
+        err = page.locator(".v-messages__message, .error--text")
+        for t in err.all_inner_texts()[:5]:
+            if t.strip():
+                print("[診断] 注意書き:", t.strip()[:60])
+    except Exception as e:
+        print(f"[診断] 入力欄の確認に失敗({type(e).__name__})")
+
+
 def fill_form(page):
     """利用目的と人数を入れる。"""
     done = False
@@ -247,6 +273,8 @@ def dry_run(page, d: date, start: str):
     show_labels(page)
     fill_form(page)
 
+    clear_overlay(page, 5)
+    show_form(page)
     if not _click_any(page, ["支払方法へ", "次へ"]):
         raise RuntimeError("「支払方法へ」が見つかりません")
     page.wait_for_timeout(3000)
