@@ -16,7 +16,7 @@ on:
         description: 1=結果をメールでも送る 0=ログだけ
         default: "1"
       test_apply:
-        description: (開発用)申込の試験。「ID番号 日付 開始」例「2 2027-02-13 12:00」。申込確定の手前で止まり、申込はしない。「check」なら申込状況を読むだけ
+        description: (開発用)申込の試験。「ID番号 日付 開始」例「2 2027-02-13 12:00」。申込確定の手前で止まり、申込はしない。「check」なら申込状況を読むだけ。4つ目に run と書くと1件だけ本番で申し込む
         default: ""
 
 # 2つ続けて頼まれても、順番に1つずつ動かす(結果の保存がぶつからないように)
@@ -53,10 +53,10 @@ jobs:
         env:
           SAMUKAWA_ACCOUNTS: ${{ secrets.SAMUKAWA_ACCOUNTS }}
           TEST_APPLY: ${{ github.event.inputs.test_apply }}
-          APPLY_MODE: dry
         run: |
           set -- $TEST_APPLY
-          APPLY_ID="$1" APPLY_DATE="$2" APPLY_START="${3:-12:00}" python samukawa_apply.py
+          # 4つ目に run と書いたときだけ本番(1件だけ申し込む)。それ以外は確定の手前で止まる
+          APPLY_MODE="$([ "$4" = run ] && echo run || echo dry)" APPLY_ID="$1" APPLY_DATE="$2" APPLY_START="${3:-12:00}" python samukawa_apply.py
       - name: 申込状況の読み取り(試験。読むだけ)
         if: ${{ github.event.inputs.test_apply == 'check' }}
         env:
