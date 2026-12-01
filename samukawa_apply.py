@@ -302,7 +302,7 @@ def apply_one(page, d: date, start: str, confirm: bool = False):
         print(f"       確認画面に「{w}」: {'あり' if norm(w) in body else 'なし'}")
     if not tick_notice(page):
         raise RuntimeError("「注意事項を確認しました」に印を付けられませんでした")
-    print("[試験] ここで止まります。この画面のボタンは押しません:")
+    print("[試験] 確定の画面まで来ました:")
     show_labels(page)
     btn = page.get_by_role("button", name=re.compile("申込確定"))
     if not confirm:
