@@ -275,8 +275,16 @@ def dry_run(page, d: date, start: str):
 
     clear_overlay(page, 5)
     show_form(page)
-    if not _click_any(page, ["支払方法へ", "次へ"]):
-        raise RuntimeError("「支払方法へ」が見つかりません")
+    pay = page.get_by_role("button", name=re.compile("支払方法へ"))
+    try:
+        pay.first.click(timeout=10000)
+    except Exception as e:
+        print("[診断] 「支払方法へ」を押せない理由:", str(e).splitlines()[-3:])
+        try:
+            pay.first.click(timeout=5000, force=True)
+            print("[試験] 「支払方法へ」を強制的に押しました")
+        except Exception:
+            raise RuntimeError("「支払方法へ」を押せません")
     page.wait_for_timeout(3000)
     print("[試験] 画面:", headings(page))
     show_labels(page)
