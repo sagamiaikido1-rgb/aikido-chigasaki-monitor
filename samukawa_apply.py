@@ -29,7 +29,7 @@ from samukawa import LoginFailed, show_labels
 JST = ZoneInfo("Asia/Tokyo")
 MONTHLY_LIMIT = 4          # 1つのIDで月4回まで
 ROOM = "武道場畳"
-ROOMS = ("武道場床＋畳", "武道場床", "武道場畳")
+ROOMS = ("武道場床+畳", "武道場床", "武道場畳")
 STARTS = ("09:00", "12:00", "15:00", "18:00")
 PURPOSE = "合気道"
 PEOPLE = 20
@@ -70,41 +70,36 @@ def parse_count(text: str):
 
 # 空き状況の表から、部屋の行と時間の列を探す。選ぶセルには data-pick を付ける
 _TABLE_JS = """([room, start, rooms]) => {
+  // 1行が1部屋。部屋名のセルの後ろに「9時から12時 抽選申込可 …」のような枠のセルが並ぶ(2026-12-01 の画面で確認)
   const norm = s => (s || '').normalize('NFKC').replace(/\\s+/g, '');
   const rows = [...document.querySelectorAll('tr')];
-  let times = null;
   const out = {};
   let pick = null;
+  const sh = parseInt(start, 10);
   for (const tr of rows) {
     const cells = [...tr.children];
-    const ts = cells.map(c => (norm(c.innerText).match(/^(\\d{1,2}):(\\d{2})/) || [])[0] || null);
-    if (ts.filter(Boolean).length >= 2) { times = ts.map(t => t && t.padStart(5, '0')); continue; }
-    if (!times || !cells.length) continue;
+    if (cells.length < 2) continue;
     const name = norm(cells[0].innerText);
-    const hit = rooms.map(norm).filter(r => name.endsWith(r)).sort((a, b) => b.length - a.length)[0];
+    const hit = rooms.map(norm).filter(r => name.includes(r)).sort((a, b) => b.length - a.length)[0];
     if (!hit) continue;
-    const off = cells.length - times.length;
     const row = {};
-    times.forEach((t, i) => {
-      if (!t) return;
-      const c = cells[i + off];
-      if (!c) return;
+    for (const c of cells.slice(1)) {
+      const t = norm(c.innerText);
+      const m = t.match(/(\\d{1,2})時から(\\d{1,2})時/);
+      if (!m) continue;
+      const key = String(m[1]).padStart(2, '0') + ':00';
       const alt = [...c.querySelectorAll('img')].map(im => im.alt || im.title || '').join(' ');
-      row[t] = (alt + ' ' + c.innerText).trim().slice(0, 40);
-    });
-    out[hit] = row;
-    if (hit === norm(room)) {
-      const idx = times.indexOf(start);
-      const c = idx >= 0 ? cells[idx + off] : null;
-      if (c) {
-        const el = c.querySelector('a, input, button, label') || c;
+      row[key] = (t.replace(m[0], '') + ' ' + alt).trim().slice(0, 60);
+      if (hit === norm(room) && parseInt(m[1], 10) === sh) {
+        const el = c.querySelector('a, button, input, label') || c;
         el.setAttribute('data-pick', '1');
-        pick = {kind: el.tagName.toLowerCase(), html: el.outerHTML.replace(/\\d{5,}/g, '#').slice(0, 160)};
+        pick = {kind: el.tagName.toLowerCase(), html: el.outerHTML.replace(/\\d{5,}/g, '#').slice(0, 200)};
       }
     }
+    out[hit] = row;
   }
-  const seen = rows.map(tr => [...tr.children].slice(0, 3).map(c => norm(c.innerText).slice(0, 14)).join('|')).filter(Boolean).slice(0, 20);
-  return {rows: out, pick: pick, times: times, seen: seen};
+  const seen = rows.map(tr => [...tr.children].slice(0, 3).map(c => norm(c.innerText).slice(0, 30)).join('|')).filter(Boolean).slice(0, 12);
+  return {rows: out, pick: pick, seen: seen};
 }"""
 
 
@@ -183,7 +178,7 @@ def fill_form(page):
 def dry_run(page, d: date, start: str):
     res, counts = read_day(page, d, start)
     if not res["rows"]:
-        print("[診断] 表の行:", res.get("seen"), "/ 時間:", res.get("times"))
+        print("[診断] 表の行:", res.get("seen"))
         raise RuntimeError("空き状況の表が読めませんでした")
     for r in ROOMS:
         row = counts.get(r)
