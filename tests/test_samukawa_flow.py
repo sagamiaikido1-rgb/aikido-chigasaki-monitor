@@ -53,3 +53,9 @@ def test_decided_and_missing():
     assert "2027-02-13" not in ok and "2027-02-20" in ok
     assert sf.missing(want, {"2027-02-06": [1]}) == {"2027-02-06": [2]}
     assert sf.decided_days(None, DAYS)[0] == DAYS
+
+
+def test_fill_plan_keeps_current():
+    p = sf.fill_plan([1, 2, 3, 4, 5], DAYS, {"2027-02-06": [2]}, {2: 1})
+    assert p["2027-02-06"][0] == 2 and len(p["2027-02-06"]) == 2
+    assert all(len(v) == 2 for v in p.values())
