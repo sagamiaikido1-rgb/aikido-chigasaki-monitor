@@ -300,20 +300,8 @@ def apply_one(page, d: date, start: str, confirm: bool = False):
     body = norm(page.inner_text("body"))
     for w in (ROOM, f"{d.month}/{d.day}", start.lstrip("0"), PURPOSE, "現金"):
         print(f"       確認画面に「{w}」: {'あり' if norm(w) in body else 'なし'}")
-    for loc in (page.get_by_role("checkbox", name=re.compile("注意事項")), page.get_by_label(re.compile("注意事項")),
-                page.get_by_text(re.compile("注意事項を確認しました"))):
-        try:
-            if loc.count():
-                loc.first.check(timeout=4000)
-                print("[試験] 「注意事項を確認しました」に印を付けました")
-                break
-        except Exception:
-            try:
-                loc.first.click(timeout=4000)
-                print("[試験] 「注意事項を確認しました」を押しました")
-                break
-            except Exception:
-                continue
+    if not tick_notice(page):
+        raise RuntimeError("「注意事項を確認しました」に印を付けられませんでした")
     print("[試験] ここで止まります。この画面のボタンは押しません:")
     show_labels(page)
     btn = page.get_by_role("button", name=re.compile("申込確定"))
@@ -334,6 +322,46 @@ def apply_one(page, d: date, start: str, confirm: bool = False):
     print("[本番] 「申込確定」を押しました。画面:", headings(page))
     show_labels(page)
     return "sent"
+
+
+_NOTICE_JS = """() => {
+  // 「注意事項を確認しました」のチェックボックスに目印を付け、今の状態を返す
+  const e = [...document.querySelectorAll('input[type=checkbox], [role=checkbox]')]
+    .find(x => ((x.closest('.v-input, label, div') || {}).innerText || '').includes('注意事項を確認しました'));
+  if (!e) return null;
+  e.setAttribute('data-notice', '1');
+  const box = e.closest('.v-input') || e.parentElement;
+  if (box) box.setAttribute('data-notice-box', '1');
+  const lab = e.id ? document.querySelector(`label[for="${e.id}"]`) : null;
+  if (lab) lab.setAttribute('data-notice-label', '1');
+  return e.checked || e.getAttribute('aria-checked') === 'true';
+}"""
+
+
+def tick_notice(page) -> bool:
+    """「注意事項を確認しました」に印を付け、本当に付いたかを確かめる(2026-12-01: 文字を押すだけでは付かなかった)。"""
+    state = page.evaluate(_NOTICE_JS)
+    if state is None:
+        print("[診断] 「注意事項を確認しました」のチェックボックスが見つかりません")
+        return False
+    tries = [
+        ("ラベル", lambda: page.locator("[data-notice-label='1']").first.click(timeout=4000)),
+        ("丸印", lambda: page.locator("[data-notice-box='1'] .v-input--selection-controls__ripple").first.click(timeout=4000)),
+        ("チェックボックス", lambda: page.locator("[data-notice='1']").first.check(timeout=4000, force=True)),
+        ("囲み", lambda: page.locator("[data-notice-box='1'] .v-input__slot").first.click(timeout=4000)),
+    ]
+    for name, act in tries:
+        if state:
+            break
+        try:
+            act()
+            page.wait_for_timeout(600)
+        except Exception:
+            pass
+        state = page.evaluate(_NOTICE_JS)
+        if state:
+            print(f"[試験] 「注意事項を確認しました」に印を付けました({name})")
+    return bool(state)
 
 
 _CHECK_JS = """() => {
