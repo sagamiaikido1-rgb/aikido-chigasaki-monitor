@@ -119,6 +119,33 @@ def headings(page):
         return []
 
 
+def clear_overlay(page, wait_s=15):
+    """画面を覆う表示(読み込み中・お知らせのダイアログ)が消えるのを待つ。お知らせなら閉じる。"""
+    for n in range(wait_s):
+        if not sk._visible(page.locator(".v-overlay--active")):
+            return True
+        dlg = page.locator(".v-dialog--active, [role=dialog]")
+        if sk._visible(dlg):
+            if n == 0:
+                try:
+                    t = norm(dlg.first.inner_text())
+                    print("[診断] ダイアログ:", re.sub(r"\d{5,}", "#", t)[:120])
+                except Exception:
+                    pass
+            for b in ("閉じる", "OK", "確認", "はい"):
+                try:
+                    btn = dlg.first.get_by_role("button", name=b, exact=True)
+                    if btn.count():
+                        btn.first.click(timeout=3000)
+                        print(f"[試験] ダイアログの「{b}」を押しました")
+                        break
+                except Exception:
+                    continue
+        page.wait_for_timeout(1000)
+    print("[注意] 画面を覆う表示が消えません")
+    return False
+
+
 def _click_any(page, names, timeout=8000):
     for n in names:
         if sk._click_text(page, n, exact=False, timeout=timeout):
@@ -196,6 +223,7 @@ def dry_run(page, d: date, start: str):
     if not res.get("pick"):
         raise RuntimeError(f"{ROOM} {start} の枠が見つかりません")
     print(f"[試験] 枠 {d} {ROOM} {start} を選びます(部品: {res['pick']['html']})")
+    clear_overlay(page)
     page.locator("[data-pick='1']").first.click(timeout=8000)
     page.wait_for_timeout(1500)
     show_labels(page)
