@@ -194,36 +194,28 @@ def show_form(page):
 
 
 def fill_form(page):
-    """利用目的と人数を入れる。"""
+    """利用目的と人数を入れる。利用目的は、文字を入れると候補の一覧が出る欄(一覧から選ぶ必要がある)。"""
     done = False
-    for sel in page.locator("select").all():
-        try:
-            opts = sel.evaluate("s => [...s.options].map(o => o.text)")
-            hit = [o for o in opts if PURPOSE in o]
-            if hit:
-                sel.select_option(label=hit[0])
-                done = True
-                break
-        except Exception:
-            continue
-    if not done:
-        for loc in (page.get_by_role("radio", name=PURPOSE), page.get_by_label(PURPOSE), page.get_by_text(PURPOSE, exact=True)):
-            try:
-                if loc.count():
-                    loc.first.click(timeout=4000)
-                    done = True
-                    break
-            except Exception:
-                continue
-    if not done:
-        # 選択式でなく、文字を入れる欄かもしれない
-        try:
-            box = page.get_by_label(re.compile("利用目的")).first
-            box.fill(PURPOSE, timeout=4000)
+    try:
+        box = page.get_by_label(re.compile("利用目的")).first
+        box.click(timeout=4000)
+        box.fill("", timeout=4000)
+        box.type(PURPOSE, delay=80)
+        page.wait_for_timeout(1500)
+        menu = page.locator(".menuable__content__active")
+        items = menu.locator(".v-list-item, [role=option]")
+        names = [norm(t) for t in items.all_inner_texts()]
+        print("[診断] 利用目的の候補:", names[:15])
+        hit = [i for i, t in enumerate(names) if t == PURPOSE] or [i for i, t in enumerate(names) if PURPOSE in t]
+        if hit:
+            items.nth(hit[0]).click(timeout=4000)
+            page.wait_for_timeout(800)
             done = True
-        except Exception:
-            pass
-    print(f"[試験] 利用目的「{PURPOSE}」: {'入れました' if done else '入れられませんでした'}")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(500)
+    except Exception as e:
+        print(f"[診断] 利用目的の入力に失敗({type(e).__name__})")
+    print(f"[試験] 利用目的「{PURPOSE}」: {'候補から選びました' if done else '選べませんでした'}")
 
     ok = False
     for loc in (page.get_by_label(re.compile("人数")), page.locator("input[type=number]")):
@@ -271,7 +263,9 @@ def dry_run(page, d: date, start: str):
     if ROOM not in body:
         raise RuntimeError(f"申込画面の部屋が「{ROOM}」ではありません。中止します")
     show_labels(page)
-    fill_form(page)
+    if not fill_form(page):
+        show_form(page)
+        raise RuntimeError("利用目的・人数を入れられませんでした")
 
     clear_overlay(page, 5)
     show_form(page)
@@ -280,11 +274,11 @@ def dry_run(page, d: date, start: str):
         pay.first.click(timeout=10000)
     except Exception as e:
         print("[診断] 「支払方法へ」を押せない理由:", str(e).splitlines()[-3:])
-        try:
-            pay.first.click(timeout=5000, force=True)
-            print("[試験] 「支払方法へ」を強制的に押しました")
-        except Exception:
-            raise RuntimeError("「支払方法へ」を押せません")
+        raise RuntimeError("「支払方法へ」を押せません")
+    page.wait_for_timeout(3000)
+    if sk._visible(page.get_by_text("エラーがあります")):
+        show_form(page)
+        raise RuntimeError("申込内容の入力にエラーがあります(支払方法へ進めません)")
     page.wait_for_timeout(3000)
     print("[試験] 画面:", headings(page))
     show_labels(page)
