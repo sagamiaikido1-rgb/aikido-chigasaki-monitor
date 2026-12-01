@@ -132,9 +132,11 @@ def clear_overlay(page, wait_s=15):
                     print("[診断] ダイアログ:", re.sub(r"\d{5,}", "#", t)[:120])
                 except Exception:
                     pass
-            for b in ("閉じる", "OK", "確認", "はい"):
+            for b in ("スキップ", "閉じる", "OK", "確認", "はい"):
                 try:
                     btn = dlg.first.get_by_role("button", name=b, exact=True)
+                    if not btn.count():
+                        btn = dlg.first.get_by_text(b, exact=True)
                     if btn.count():
                         btn.first.click(timeout=3000)
                         print(f"[試験] ダイアログの「{b}」を押しました")
