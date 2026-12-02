@@ -36,7 +36,8 @@ JST = ZoneInfo("Asia/Tokyo")
 BASE_URL = "https://shisetsu.city.hiratsuka.kanagawa.jp/cultos/reserve/gin_menu"
 DOJO = "平塚"
 OUT_DIR = "summary/hiratsuka"
-TARGET_ROOM = ("第1武道場", "1/2面")  # NFKC で半角にしてから照合する
+TARGET_ROOM = ("第1武道場", "1/2面")  # NFKC で半角にしてから照合する(申込・件数を読む側はこちら)
+# 結果の集計では「全面」も数える。相模合気道連盟は毎週「全面」でも申し込んでいる(代表の決まり。2026-12-02 判明)
 TARGET_WEEKDAY = "日"
 
 
@@ -88,6 +89,16 @@ def is_target(r) -> bool:
     return all(w in room for w in TARGET_ROOM) and r["weekday"] == TARGET_WEEKDAY
 
 
+def is_result_target(r) -> bool:
+    """結果の集計用: 第1武道場の1/2面と全面(日曜)。"""
+    room = r["room"].replace(" ", "")
+    return "第1武道場" in room and ("1/2面" in room or "全面" in room) and r["weekday"] == TARGET_WEEKDAY
+
+
+def face(r) -> str:
+    return "全面" if "全面" in r["room"].replace(" ", "") else "1/2面"
+
+
 def lottery_kind(rest: str) -> str:
     if "落選" in rest:
         return "落選"
@@ -122,12 +133,13 @@ def build_import_data(accounts, year: int, month: int, failed, now=None):
     を取消とみなす。同じ枠を別のIDが確保していれば、確保済みのまま。
     """
     secured, lost, pending, cancelled = {}, set(), set(), set()
+    zenmen = set()   # 全面で確保した枠
 
     def key(r):
         return (date(year, month, r["day"]).isoformat(), r["start"], r["end"])
 
     for _idx, reserved, lottery in accounts:
-        mine = [r for r in reserved if r["month"] == month and is_target(r)]
+        mine = [r for r in reserved if r["month"] == month and is_result_target(r)]
         active = {key(r) for r in mine if not is_cancelled(r["rest"])}
         gone = {key(r) for r in mine if is_cancelled(r["rest"])}
         for r in mine:
@@ -137,8 +149,10 @@ def build_import_data(accounts, year: int, month: int, failed, now=None):
             p = paid_text(r["rest"])
             if k not in secured or p == "支払い済み":
                 secured[k] = p
+            if face(r) == "全面":
+                zenmen.add(k)
         for r in lottery:
-            if r["month"] != month or not is_target(r):
+            if r["month"] != month or not is_result_target(r):
                 continue
             kind = lottery_kind(r["rest"])
             k = key(r)
@@ -149,6 +163,8 @@ def build_import_data(accounts, year: int, month: int, failed, now=None):
                     cancelled.add(k)   # 当選後に予約を取り消した(または一覧から削除した)
                 else:
                     secured.setdefault(k, "未払い")   # 予約一覧にまだ出ていない(抽選直後など)。当選として扱う
+                    if face(r) == "全面":
+                        zenmen.add(k)
             elif kind == "落選":
                 lost.add(k)
             elif kind in ("抽選待ち", "その他"):
@@ -165,7 +181,7 @@ def build_import_data(accounts, year: int, month: int, failed, now=None):
         "month": month,
         "generated_at": now.strftime("%Y-%m-%d %H:%M"),
         "failed_ids": sorted(failed),
-        "secured": [dict(slot(k), facility="総合体育館 第1武道場1/2面", payment=secured[k]) for k in sorted(secured)],
+        "secured": [dict(slot(k), facility="総合体育館 第1武道場" + ("全面" if k in zenmen else "1/2面"), payment=secured[k]) for k in sorted(secured)],
         "lost": [slot(k) for k in sorted(lost) if k not in secured and k not in cancelled],
         "pending": [slot(k) for k in sorted(pending) if k not in secured and k not in cancelled],
         "cancelled": [slot(k) for k in sorted(cancelled) if k not in secured],
@@ -175,9 +191,9 @@ def build_import_data(accounts, year: int, month: int, failed, now=None):
 def build_report(data, who_failed=""):
     wd = lambda s: "月火水木金土日"[date.fromisoformat(s["date"]).weekday()]  # noqa: E731
     fmt = lambda s: f"  {s['date']}({wd(s)}) {s['start']}-{s['end']}"  # noqa: E731
-    lines = [f"平塚 {data['year']}年{data['month']}月 抽選・予約のまとめ(第1武道場1/2面・日曜)", ""]
+    lines = [f"平塚 {data['year']}年{data['month']}月 抽選・予約のまとめ(第1武道場1/2面・全面・日曜)", ""]
     lines.append(f"■ 確保済み {len(data['secured'])}枠")
-    lines += [fmt(s) + f"  [{s['payment']}]" for s in data["secured"]]
+    lines += [fmt(s) + ("  全面" if s.get("facility", "").endswith("全面") else "") + f"  [{s['payment']}]" for s in data["secured"]]
     unpaid = [s for s in data["secured"] if s["payment"] != "支払い済み"]
     if unpaid:
         lines += ["", f"※ 未払いが {len(unpaid)}枠あります。毎月10日までに支払わないと予約が自動で消えます。"]
