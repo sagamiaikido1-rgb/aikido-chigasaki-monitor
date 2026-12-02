@@ -8,8 +8,9 @@ function Swap([string]$text, [string]$pattern, [string]$with) { [regex]::Replace
 $src = Swap $src 'function Get-JstNow \{[^}]*\}' 'function Get-JstNow { $global:FakeNow }'
 $src = Swap $src '(?s)function Read-Token \{.*?\n\}' 'function Read-Token { "x" }'
 $src = Swap $src '(?s)function Invoke-Dispatch\(\$token, \$job\) \{.*?\n\}' 'function Invoke-Dispatch($token, $job) { $global:Calls += ,("{0}|{1}" -f $job.Wf, (($job.Inputs.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ",")); return 204 }'
+$src = Swap $src '(?s)function Update-Self \{.*?\n\}' 'function Update-Self { }'
 $src = $src -replace 'Start-Sleep -Seconds 5', ''
-if ($src -match 'api\.github\.com') { throw '置き換えに失敗しました(本物の GitHub に頼む部分が残っています)' }
+if ($src -match 'api\.github\.com|raw\.githubusercontent') { throw '置き換えに失敗しました(本物の GitHub に頼む部分が残っています)' }
 $block = [scriptblock]::Create($src)
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('aikido-test-' + [guid]::NewGuid())
