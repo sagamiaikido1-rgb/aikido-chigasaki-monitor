@@ -6,7 +6,8 @@
 # - 実際の処理は、これまで通り GitHub 経由で、このパソコンの作業役(actions-runner)が行う
 # - GitHub の鍵は Windows の暗号化機能(DPAPI)で保存したものを読む。ログに鍵は出さない
 #
-# 設置・更新は setup.ps1 で行う。表を変えたときも setup.ps1 をもう一度実行する。
+# 設置は setup.ps1 で行う。表を変えたときは、このファイルが1時間以内に GitHub の最新に自分で入れ替わる
+# (setup.ps1 のやり直しは、鍵を替えるときだけ)。
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -58,6 +59,30 @@ function Write-Log($msg) {
   } catch {}
 }
 
+function Update-Self {
+  # 1時間に1回、GitHub の main にある最新の aikido_scheduler.ps1 を取りに行き、違っていれば自分を入れ替える。
+  # これで時刻表を変えても setup.ps1 をやり直さなくてよい(2026-12-02)。入れ替えた中身は次の回(10分後)から使う。
+  $mark = Join-Path $Home_ 'last_update.txt'
+  if ((Test-Path $mark) -and ((Get-Date) - (Get-Item $mark).LastWriteTime).TotalMinutes -lt 55) { return }
+  Set-Content -Path $mark -Value (Get-Date).ToString('s')
+  $me = $PSCommandPath
+  if (-not $me -or -not (Test-Path $me)) { return }
+  try {
+    $resp  = Invoke-WebRequest -UseBasicParsing -TimeoutSec 30 -Uri "https://raw.githubusercontent.com/$Repo/main/pc/aikido_scheduler.ps1"
+    $bytes = $resp.RawContentStream.ToArray()
+    $new   = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
+    if ($new -notmatch 'function Get-LastDue' -or $new -notmatch 'function Update-Self') { return }   # 中身が違うものは使わない
+    $null  = [scriptblock]::Create($new)                                                             # 文法の確認(だめなら入れ替えない)
+    $old   = [IO.File]::ReadAllText($me).TrimStart([char]0xFEFF)
+    if ($new -ne $old) {
+      [IO.File]::WriteAllBytes($me, $bytes)
+      Write-Log '時刻表を GitHub の最新に入れ替えました(次の回から使います)'
+    }
+  } catch {
+    Write-Log ('時刻表の更新を確かめられませんでした: {0}' -f $_.Exception.Message)
+  }
+}
+
 function Get-JstNow {
   [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Tokyo Standard Time')
 }
@@ -97,6 +122,7 @@ function Invoke-Dispatch($token, $job) {
 
 # ── 本体 ─────────────────────────────────────────────
 New-Item -ItemType Directory -Force -Path $Home_ | Out-Null
+Update-Self
 $now = Get-JstNow
 
 $st = @{}
