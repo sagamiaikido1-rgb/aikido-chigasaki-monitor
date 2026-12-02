@@ -315,11 +315,24 @@ def apply_all(browser, accounts, adds, mode):
 
 # ---------------------------------------------------------------- 実行
 
-def save_plan(ym, st, doc, adds_hint):
+def plan_adds(ids, days_ok, plan, current, others, used):
+    """管理画面の「足す予定」: 予定(今の申込を含む)を土台に、他団体の数だけ足す分。
+    2026-12-02: 今の申込だけを土台にしていたため、他団体0件でも各日2件が「足す予定」に出て、
+    確定で予定より多く申し込んでしまった(2/20・2/27 に計3件)。その直し。"""
+    used2 = dict(used)
+    for d, ids_ in plan.items():
+        for i in ids_:
+            if i not in current.get(d, []):
+                used2[i] = used2.get(i, 0) + 1
+    return competition_adds(days_ok, plan, others, remaining(ids, used2))
+
+
+def save_plan(ym, st, doc, ok_days=None):
     days = st["days"]
     used = st["used"]
     ids = sorted(set(used) | set(i for v in st["current"].values() for i in v))
     plan = fill_plan(ids, days, st["current"], used, fixed=load_fixed(ym))
+    adds_hint = plan_adds(ids, ok_days if ok_days is not None else days, plan, st["current"], st["others"], used)
     data = {
         "version": 1, "place": "samukawa", "ym": ym,
         "at": datetime.now(JST).strftime("%m/%d %H:%M"),
@@ -463,7 +476,7 @@ def main():
         for i in ids:
             st["used"][i] = st["used"].get(i, 0) + 1
     rest = remaining(sorted(st["used"]), st["used"])
-    save_plan(ym, st, doc, competition_adds(ok_days, st["current"], st["others"], rest))
+    save_plan(ym, st, doc, ok_days)
 
     if flow == "register" and token:
         fail = any(("失敗" in ln or "要確認" in ln or "ログインでき" in ln) for ln in lines)

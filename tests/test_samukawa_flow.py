@@ -72,3 +72,11 @@ def test_target_month_early():
     assert sf.target_month(date(2026, 12, 25), early=True) == (2027, 3)
     assert sf.target_month(date(2026, 11, 20), early=True) == (2027, 2)
     assert sf.target_month(date(2026, 12, 16), early=True) is None
+
+
+def test_plan_adds_only_for_rivals():
+    plan = {d: [1, 2] for d in DAYS}
+    cur = {"2027-02-06": [1, 2]}
+    assert sf.plan_adds([1, 2, 3, 4, 5], DAYS, plan, cur, {}, {1: 1, 2: 1}) == {}
+    got = sf.plan_adds([1, 2, 3, 4, 5], DAYS, plan, cur, {"2027-02-20": 1}, {1: 1, 2: 1})
+    assert list(got) == ["2027-02-20"] and len(got["2027-02-20"]) == 1
