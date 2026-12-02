@@ -250,15 +250,23 @@ def _set_start_date(page, year: int, month: int):
 
 
 class NotHalfRoom(Exception):
+    """その団体のお気に入りに、目的の部屋(1/2面・全面)がない。"""
     pass
 
 
-def _is_half_room(page) -> bool:
+HALF, FULL = "1/2面", "全面"
+
+
+def _is_room(page, face=HALF) -> bool:
     try:
         body = ht.norm(page.inner_text("body")).replace(" ", "")
     except Exception:
         return False
-    return "第1武道場1/2面" in body
+    return ("第1武道場" + face) in body
+
+
+def _is_half_room(page) -> bool:
+    return _is_room(page, HALF)
 
 
 _WEEKDAY_JS = """() => {
@@ -288,8 +296,8 @@ def _only_sunday(page):
         raise RuntimeError(f"曜日を「日」にできません: {got}")
 
 
-def open_count_table(page, year: int, month: int):
-    """ログイン済みの画面から、施設別抽選申込状況の件数表(1/2面・日曜)まで進む。"""
+def open_count_table(page, year: int, month: int, face=HALF):
+    """ログイン済みの画面から、施設別抽選申込状況の件数表(1/2面または全面・日曜)まで進む。"""
     # 一覧の画面にも「抽選申込内容」の文字があるため、必ず利用者専用ページへ戻ってから進む
     if not ht._click_any(page, ["利用者専用ページ", "利用者ページへ"], timeout=8000):
         raise RuntimeError("利用者専用ページへ戻れません")
@@ -306,11 +314,11 @@ def open_count_table(page, year: int, month: int):
         if not _click(page, [f"お気に入り{n}", f"お気に入り{'123'['１２３'.index(n)]}"], timeout=4000):
             continue
         page.wait_for_timeout(1500)
-        if _is_half_room(page):
+        if _is_room(page, face):
             picked = True
             break
     if not picked:
-        raise NotHalfRoom("「第1武道場1/2面」のお気に入りがありません")
+        raise NotHalfRoom(f"「第1武道場{face}」のお気に入りがありません")
     if not _click(page, ["検索", "検 索", "kensaku", "search"], timeout=8000,
                   exclude=("しない", "お気に入り検索", "nokensaku")):
         raise RuntimeError("「検索」が見つかりません")
@@ -326,13 +334,13 @@ def open_count_table(page, year: int, month: int):
         show_images(page)
         raise RuntimeError("「施設別に切替」が見つかりません")
     page.wait_for_timeout(3000)
-    if not _is_half_room(page):
-        raise NotHalfRoom("件数の表が「第1武道場1/2面」ではありません")
+    if not _is_room(page, face):
+        raise NotHalfRoom(f"件数の表が「第1武道場{face}」ではありません")
 
 
-def read_counts(page, year: int, month: int):
+def read_counts(page, year: int, month: int, face=HALF):
     """ログイン済みの画面から、施設別抽選申込状況の件数表を読む。"""
-    open_count_table(page, year, month)
+    open_count_table(page, year, month, face)
     html = page.content()
     if os.environ.get("DEBUG_TABLE") == "1":
         try:
@@ -399,6 +407,9 @@ def main():
         print("[エラー] HIRATSUKA_ACCOUNTS に「利用者番号 パスワード」が登録されていません")
         sys.exit(1)
     print(f"対象月: {year}年{month}月 / 登録ID数: {len(accounts)}")
+    order = {uid: k + 1 for k, uid in enumerate(sorted((a[1] for a in accounts), key=lambda u: (len(u.lstrip("0")), u.lstrip("0"))))}
+    for i, uid, _ in accounts:
+        print(f"[ID{i}] 利用者番号の小さい順で{order[uid]}番目")
 
     rows, failed, names, counts = [], [], {}, None
     with sync_playwright() as p:
