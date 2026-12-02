@@ -1,0 +1,100 @@
+name: 合気道 平塚 抽選申込(読む・確定を受けて申込・締切前に足す)
+
+# hiratsuka_flow.py を動かす。自宅パソコンの AikidoScheduler(pc/aikido_scheduler.ps1)が時刻に頼む。
+#   check    : 全団体の申込と、1/2面・全面の件数を読み、plan/hiratsuka_flow_YYYY-MM.json を作る(管理画面の平塚が読む)
+#   register : 管理画面の確定(lottery_requests/hiratsuka_YYYY-MM が「承認済み」)を受けて、足りない分を申し込む
+#   final    : 最後に使える日の 21:30・22:30。確定のあとに出た「足す予定」を申し込む
+# 平塚の予約サイトは 6:00〜23:00 だけ。第4月曜と年末年始は使えない(gate で止める)。
+# 実際に申し込むのは、モードが run のときだけ(設定 HIRATSUKA_MODE=run、または手動で run を選んだとき)。
+on:
+  workflow_dispatch:
+    inputs:
+      flow:
+        description: check / register / final
+        default: check
+      month:
+        description: 利用月(例 2027-02)。空欄なら今の申込期間の月
+        default: ""
+      next:
+        description: 1=次の申込期間の月(3か月先)の案を作る(check のとき)
+        default: "0"
+      mode:
+        description: dry=確定の手前で止める / run=本番 / 空欄=いつも通り(設定 HIRATSUKA_MODE、なければ dry)
+        default: ""
+      send_mail:
+        description: 1=メールを送る 0=送らない
+        default: "1"
+
+concurrency:
+  group: hiratsuka-flow
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.g.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: 3.11
+      - name: 時間・確定・最後の日を先に確かめる(だめなら自宅パソコンを使わない)
+        id: g
+        env:
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_PASSWORD: ${{ secrets.FIREBASE_PASSWORD }}
+          FLOW: ${{ github.event.inputs.flow || 'check' }}
+          FLOW_MONTH: ${{ github.event.inputs.month }}
+        run: python hiratsuka_flow.py gate >> "$GITHUB_OUTPUT"
+
+  flow:
+    needs: gate
+    if: needs.gate.outputs.run == '1'
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      PLAYWRIGHT_BROWSERS_PATH: C:\actions-runner\tools\ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/home-setup
+      - name: 予約サイトに入れるか先に確認(入れなければ、ここで止める)
+        run: |
+          code=$(curl -s -o /dev/null -m 30 -w "%{http_code}" -A "Mozilla/5.0" https://shisetsu.city.hiratsuka.kanagawa.jp/cultos/reserve/gin_menu || echo 000)
+          echo "予約サイトの応答: $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::平塚の予約サイトに入れませんでした($code)。ログインせずに中止しました。"
+            exit 1
+          fi
+      - name: 実行
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NOTIFY_TO: ${{ secrets.RENMEI_MAIL || secrets.NOTIFY_TO }}
+          HIRATSUKA_ACCOUNTS: ${{ secrets.HIRATSUKA_ACCOUNTS }}
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_PASSWORD: ${{ secrets.FIREBASE_PASSWORD }}
+          FLOW_MODE: ${{ github.event.inputs.flow || 'check' }}
+          FLOW_MONTH: ${{ github.event.inputs.month }}
+          FLOW_NEXT: ${{ github.event.inputs.next || '0' }}
+          APPLY_MODE: ${{ github.event.inputs.mode || vars.HIRATSUKA_MODE || 'dry' }}
+          SEND_MAIL: ${{ github.event.inputs.send_mail || '1' }}
+        run: python hiratsuka_flow.py
+      - name: 管理画面が読むファイルを保存
+        if: always()
+        run: |
+          ls plan/hiratsuka_flow_*.json >/dev/null 2>&1 || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898099+github-actions[bot]@users.noreply.github.com"
+          git add plan/hiratsuka_flow_*.json
+          git commit -m "平塚の申込状況(管理画面用)を保存" || exit 0
+          git pull --rebase -X theirs || { git rebase --abort; exit 1; }
+          git push

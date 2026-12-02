@@ -37,6 +37,10 @@ $Jobs = @(
   @{ Name='見込みの確認(15日 9・15時)';   Wf='flow.yml';      Days=@(15);        Times=@('09:00','15:00'); CatchUp=1; Inputs=@{ cmd='check' } }
   @{ Name='未承認分の自動登録(15日21時)'; Wf='flow.yml';      Days=@(15);        Times=@('21:00'); CatchUp=1;     Inputs=@{ cmd='auto21' } }
   @{ Name='予備の使い切り(15日22:45)';     Wf='flow.yml';      Days=@(15);        Times=@('22:45'); CatchUp=0.5;   Inputs=@{ cmd='final' } }
+  @{ Name='平塚 確定の確認(1時間おき)'; Wf='hiratsuka_flow.yml'; Days=@(1..31); Times=@('06:26','07:26','08:26','09:26','10:26','11:26','12:26','13:26','14:26','15:26','16:26','17:26','18:26','19:26','20:26','21:26','22:26'); CatchUp=0.4; Inputs=@{ flow='register' } }
+  @{ Name='平塚 申込状況(毎日)';       Wf='hiratsuka_flow.yml'; Days=@(1..31); Times=@('20:40'); CatchUp=2;   Inputs=@{ flow='check' } }
+  @{ Name='平塚 最後の確認(月末)';     Wf='hiratsuka_flow.yml'; Days=@(22..31); Times=@('21:30','22:30'); CatchUp=0.3; Inputs=@{ flow='final' } }
+  @{ Name='平塚 次の案(25日)';         Wf='hiratsuka_flow.yml'; Days=@(25);   Times=@('20:50'); CatchUp=2;   Inputs=@{ flow='check'; next='1' } }
   @{ Name='寒川 申込案(25日)';         Wf='samukawa_flow.yml'; Days=@(25);  Times=@('20:05'); CatchUp=24;  Inputs=@{ flow='check' } }
   @{ Name='寒川 申込状況(1日5時)';      Wf='samukawa_flow.yml'; Days=@(1);   Times=@('05:10'); CatchUp=2;   Inputs=@{ flow='check' } }
   @{ Name='寒川 予備を足す(毎日23:30)'; Wf='samukawa_flow.yml'; Days=@(1..13); Times=@('23:30'); CatchUp=0.4; Inputs=@{ flow='auto'; step='daily' } }
