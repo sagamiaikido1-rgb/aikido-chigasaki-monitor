@@ -63,4 +63,11 @@ jobs:
           git add summary/hiratsuka/*.json
           git commit -m "平塚の抽選・予約まとめ(取込用)を保存" || exit 0
           git pull --rebase -X theirs || { git rebase --abort; exit 1; }   # ぶつかったら今回の(新しい)結果を優先。だめなら、やりかけを残さず止める
-          git push
+          ok=0   # GitHubが一時的に受け付けないことがあるので、30秒おいて3回までやり直す
+          for i in 1 2 3; do
+            if git push; then ok=1; break; fi
+            echo "::warning::GitHubへの保存に失敗しました。30秒後にやり直します($i/3)"
+            sleep 30
+            git pull --rebase -X theirs || { git rebase --abort; exit 1; }
+          done
+          [ "$ok" = 1 ]
