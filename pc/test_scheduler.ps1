@@ -31,7 +31,7 @@ Step '2026-11-16 16:30' @()                                     # 初回は記�
 Step '2026-11-16 16:40' @()
 Step '2026-11-16 20:15' @('analyze.yml|')                       # 毎日 20:11
 Step '2026-11-16 20:25' @()                                     # 頼み済み
-Step '2026-11-16 21:20' @('lottery.yml|')                       # 毎日 21:15
+Step '2026-11-16 21:20' @('hiratsuka_flow.yml|flow=check', 'lottery.yml|')  # 毎日 21:15。平塚の毎日の読み取り 20:40
 Step '2026-11-18 09:00' @('summary.yml|')                      # 電源オフで 7:17 を過ぎた → 起動後に。前日夜の分は6時間を過ぎたので見送り
 Step '2026-11-18 20:12' @('analyze.yml|', 'flow.yml|cmd=plan')   # 18日 12:00 の仮の案は12時間以内なので遅れて頼む
 Step '2026-11-28 00:15' @('register.yml|', 'analyze.yml|', 'lottery.yml|')  # 28日〜:11 と :41。前夜の分析・空きチェックは6時間以内なので遅れて頼む
@@ -42,9 +42,9 @@ Step '2026-12-01 12:20' @('hiratsuka.yml|', 'register.yml|')    # 平塚 1日 12
 Step '2026-12-02 07:20' @('hiratsuka.yml|', 'register.yml|')    # 平塚 2日 7:17(register は 07:11 の分)
 Step '2026-12-14 23:02' @('hiratsuka.yml|', 'register.yml|', 'analyze.yml|', 'samukawa_flow.yml|flow=auto,step=final', 'lottery.yml|')  # 寒川 14日 23:00 の配分(13日 23:30 の分は過ぎたので見送り)。平塚 11日の分(電源オフで未実行)は8日以内なので遅れて頼む
 Step '2026-12-14 23:47' @('register.yml|', 'samukawa_flow.yml|flow=auto,step=last')   # 寒川 14日 23:30・23:45 の最後の追加は1回にまとまる
-Step '2026-12-15 10:45' @('samukawa.yml|', 'register.yml|')  # 寒川 15日 7:17。平塚 11日の分は14日に済み。15日9時の件数チェックは1時間を過ぎたので見送り
+Step '2026-12-15 10:45' @('samukawa.yml|', 'register.yml|', 'hiratsuka_flow.yml|flow=register')  # 寒川 15日 7:17。平塚 11日の分は14日に済み。15日9時の件数チェックは1時間を過ぎたので見送り
 Step '2026-12-15 15:05' @('register.yml|', 'flow.yml|cmd=check')     # 15日 15:00 の見込みの確認
-Step '2026-12-15 22:50' @('register.yml|', 'analyze.yml|', 'flow.yml|cmd=final', 'lottery.yml|')  # 22:45 の予備の使い切り。21時の自動登録は1時間を過ぎたので見送り
+Step '2026-12-15 22:50' @('register.yml|', 'analyze.yml|', 'flow.yml|cmd=final', 'hiratsuka_flow.yml|flow=register', 'lottery.yml|')  # 22:45 の予備の使い切り。21時の自動登録は1時間を過ぎたので見送り
 Step '2026-12-16 07:20' @()                                     # 16日は register なし。寒川は済み
 Step '2027-01-11 08:00' @('hiratsuka.yml|', 'register.yml|')    # 平塚 11日(年をまたいでも動く)
 
