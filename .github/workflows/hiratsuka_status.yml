@@ -49,13 +49,23 @@ jobs:
             exit 1
           fi
       - name: 申込の試験(確定の手前で止まる。申込はしない)
-        if: ${{ github.event.inputs.test_apply != '' }}
+        if: ${{ github.event.inputs.test_apply != '' && github.event.inputs.test_apply != 'check' }}
         env:
           HIRATSUKA_ACCOUNTS: ${{ secrets.HIRATSUKA_ACCOUNTS }}
           TEST_APPLY: ${{ github.event.inputs.test_apply }}
         run: |
           set -- $TEST_APPLY
           APPLY_MODE="$([ "$5" = run ] && echo run || echo dry)" APPLY_ID="$1" APPLY_DATE="$2" APPLY_START="${3:-15:00}" APPLY_FACE="$([ "$4" = 全 ] && echo 全面 || echo 半)" python hiratsuka_apply.py
+      - name: 申込の流れの読み取り(試験。読むだけ)
+        if: ${{ github.event.inputs.test_apply == 'check' }}
+        env:
+          HIRATSUKA_ACCOUNTS: ${{ secrets.HIRATSUKA_ACCOUNTS }}
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_PASSWORD: ${{ secrets.FIREBASE_PASSWORD }}
+          FLOW_MODE: check
+          FLOW_MONTH: ${{ github.event.inputs.month }}
+          SEND_MAIL: "0"
+        run: python hiratsuka_flow.py && cat plan/hiratsuka_flow_*.json | python -c "import json,sys;d=json.load(sys.stdin);[print(k,d[k]) for k in ('slot','plan','current','others','add','rest','last_day')]"
       - name: 調べる
         if: ${{ github.event.inputs.test_apply == '' }}
         env:
