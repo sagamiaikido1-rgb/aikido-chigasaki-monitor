@@ -141,20 +141,22 @@ def apply_one(page, year, month, day, start, face=HALF, confirm=False):
         raise RuntimeError("「設定終了」が見つかりません")
     page.wait_for_timeout(3000)
     print("[試験] 画面:", headings(page))
+    # 申込内容確認の画面で、日付・時間・部屋を確かめる(最後の確定画面には出ない。2026-12-02 確認)
+    body = _body(page)
+    want = (f"{month:02d}/{day:02d}", start, "第1武道場" + face)
+    seen = {w: (w.replace(" ", "") in body) for w in want}
+    print("       申込内容確認:", " / ".join(f"「{w}」{'あり' if v else 'なし'}" for w, v in seen.items()))
+    if confirm and not seen["第1武道場" + face]:
+        raise RuntimeError("申込内容確認の部屋が違うため、確定しません")
     if not hs._click(page, ["確認"], timeout=8000, exclude=("削除", "内容の確認")):
         hs.show_images(page)
         raise RuntimeError("申込内容確認の「確認」が見つかりません")
     page.wait_for_timeout(3000)
     print("[試験] 画面(抽選申込確定):", headings(page))
-    body = _body(page)
-    for w in (f"{month:02d}/{day:02d}", start, "第1武道場" + face):
-        print(f"       確定画面に「{w}」: {'あり' if w.replace(' ', '') in body else 'なし'}")
     if not confirm:
         hs.show_images(page)
         print("[試験] 抽選申込確定の画面まで進みました。申込はしていません。")
         return "dry", page
-    if ("第1武道場" + face) not in body:
-        raise RuntimeError("確定画面の部屋が違うため、確定しません")
     if not hs._click(page, ["はい"], timeout=8000, exclude=("いいえ",)):
         hs.show_images(page)
         raise RuntimeError("「はい」が見つかりません")
