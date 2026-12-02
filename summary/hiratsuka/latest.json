@@ -2,7 +2,7 @@
  "dojo": "平塚",
  "year": 2027,
  "month": 1,
- "generated_at": "2026-12-02 09:35",
+ "generated_at": "2026-12-02 10:22",
  "failed_ids": [],
  "secured": [
   {
@@ -25,15 +25,16 @@
    "end": "17:00",
    "facility": "総合体育館 第1武道場1/2面",
    "payment": "未払い"
-  }
- ],
- "lost": [
+  },
   {
    "date": "2027-01-31",
    "start": "15:00",
-   "end": "17:00"
+   "end": "17:00",
+   "facility": "総合体育館 第1武道場全面",
+   "payment": "未払い"
   }
  ],
+ "lost": [],
  "pending": [],
  "cancelled": []
 }
