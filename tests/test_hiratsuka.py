@@ -69,3 +69,24 @@ assert len(d4["secured"]) == 3 and d4["cancelled"] == []
 # 同じ日の昼と夜の両方を確保 → 両方出る
 assert [s["start"] for s in d4["secured"] if s["date"] == "2027-01-17"] == ["15:00", "19:00"]
 print("ok(取消)")
+
+# 2026-12-02: 相模合気道連盟は毎週「全面」でも申し込んでいる。全面で当選した枠も確保済みにする(画面の例をもとにした)
+def trz(d, wd, t1, t2, extra):
+    return tr(d, wd, t1, t2, extra).replace("第１武道場１／２面", "第１武道場全面")
+LOTZ = ("<table><tr><th>日付</th><th>時間</th><th>部屋名称</th><th>申込番号 目的</th><th>申込 状態</th></tr>"
+        + trz("01/10", "日", "15:00", "17:00", "<td>落選</td>")
+        + trz("01/17", "日", "19:00", "21:00", "<td>落選</td>")
+        + trz("01/24", "日", "15:00", "17:00", "<td>落選</td>")
+        + trz("01/31", "日", "15:00", "17:00", "<td>当選</td>") + "</table>")
+LOTH = ("<table><tr><th>日付</th><th>時間</th><th>部屋名称</th><th>申込番号 目的</th><th>申込 状態</th></tr>"
+        + tr("01/10", "日", "15:00", "17:00", "<td>当選</td>")
+        + tr("01/31", "日", "15:00", "17:00", "<td>落選</td>") + "</table>")
+z = ht.parse_rows(LOTZ)
+assert all(ht.is_result_target(x) and not ht.is_target(x) for x in z), z
+d = ht.build_import_data([(1, [], z), (2, [], ht.parse_rows(LOTH))], 2027, 1, [], datetime(2026, 12, 2, 9, 0))
+got = {s["date"]: s["facility"] for s in d["secured"]}
+assert got == {"2027-01-10": "総合体育館 第1武道場1/2面", "2027-01-31": "総合体育館 第1武道場全面"}, d
+assert d["lost"] == [{"date": "2027-01-17", "start": "19:00", "end": "21:00"},
+                     {"date": "2027-01-24", "start": "15:00", "end": "17:00"}], d
+assert "全面" in ht.build_report(d)
+print("全面 ok")
