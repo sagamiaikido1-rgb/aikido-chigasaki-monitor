@@ -33,20 +33,40 @@ def test_base_plan_and_rest():
     assert rest == {1: 2, 2: 2, 3: 2, 4: 2}
 
 
-def test_compete_adds_half_first_then_full():
+def test_win_chance():
+    r = lambda *a: round(hf.win_chance(*a) * 100)
+    assert r(1, 0, 1, 0) == 100 and r(2, 0, 1, 0) == 100
+    assert r(1, 0, 2, 0) == 67 and r(2, 0, 2, 0) == 83 and r(1, 0, 3, 0) == 50
+    assert r(3, 1, 0, 1) == 80 and r(3, 1, 2, 0) == 92 and r(3, 1, 0, 2) == 67 and r(1, 0, 0, 1) == 50
+    assert r(0, 0, 3, 0) == 0
+
+
+def test_compete_adds_by_chance():
     slot = {d: "15:00" for d in DAYS}
     plan = hf.base_plan([1, 2, 3, 4], {3}, DAYS, slot)
-    rest = {1: 1, 2: 1, 3: 1, 4: 1}
-    adds = hf.compete_adds(DAYS, plan, {}, {"2027-02-21": 2}, rest, {3})
+    rest = {1: 2, 2: 2, 3: 2, 4: 2}
+    # 他団体なし・1/2面1件 → 見込み100%なので足さない
+    assert hf.compete_adds(DAYS, plan, {}, {"2027-02-21": {"half": 1}}, rest, {3}) == {}
+    # 他団体の全面1件(80%) → 95%以上になるまで、見込みがいちばん上がる申込を足す
+    adds = hf.compete_adds(DAYS, plan, {}, {"2027-02-21": {"full": 1}}, rest, {3})
+    got = adds["2027-02-21"]
+    base = plan["2027-02-21"]
+    ps = [hf.chance_of(base + got[:n], {"full": 1}) for n in range(len(got) + 1)]
+    assert all(a < b for a, b in zip(ps, ps[1:]))            # 足すたびに見込みが上がる
+    assert all(p < 0.95 for p in ps[:-1])                     # 95%に届いたら、それ以上は足さない
+    # 他団体の1/2面2件(92%) → 2件足して96%
+    adds = hf.compete_adds(DAYS, plan, {}, {"2027-02-21": {"half": 2}}, rest, {3})
     assert adds == {"2027-02-21": ["1@half", "2@half"]}
-    # 1/2面の残りがなければ、全面の団体が2件目
-    adds = hf.compete_adds(DAYS, plan, {}, {"2027-02-21": 1}, {1: 0, 2: 0, 3: 1, 4: 0}, {3})
-    assert adds == {"2027-02-21": ["3@full"]}
-    # もう足してあれば足さない
-    cur = {"2027-02-21": plan["2027-02-21"] + ["1@half"]}
-    assert hf.compete_adds(DAYS, plan, cur, {"2027-02-21": 1}, rest, {3}) == {}
-    # 他団体0なら足さない
-    assert hf.compete_adds(DAYS, plan, {}, {}, rest, {3}) == {}
+    # 同じ団体の同じ枠は2件まで
+    assert max(__import__("collections").Counter(base + got).values()) <= 2
+
+
+def test_compete_adds_low_day_first_and_limited():
+    slot = {d: "15:00" for d in DAYS}
+    plan = hf.base_plan([1, 2, 3, 4], {3}, DAYS, slot)
+    adds = hf.compete_adds(DAYS, plan, {}, {"2027-02-07": {"half": 2}, "2027-02-21": {"full": 2}},
+                           {1: 1, 2: 0, 3: 0, 4: 0}, {3})
+    assert adds == {"2027-02-21": ["1@half"]}   # 残り1件は見込みの低い日(全面2件の日)へ
 
 
 def test_decided_and_missing():
