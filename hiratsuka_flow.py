@@ -7,8 +7,9 @@
   - 予約サイトは 6:00〜23:00 だけ使える。毎月第4月曜(保守日)と年末年始は使えない
   - 相模合気道連盟は毎週日曜の昼(15〜17時)を「全面」で1件ずつ(どの団体が全面かは plan/hiratsuka_rules.json)
   - ほかの3団体は毎週日曜の昼を「1/2面」で1件ずつ。昼が×の日は夕(17時)、夕も×なら夜(19時)。どれも×なら申し込まない
-  - 残りの回数は持っておき、他団体の申込が入った日に、その数だけ足す(1/2面の団体は同じ枠に2件目、連盟は全面の2件目)
-    他団体の数 = 同じ時間の(1/2面の全体 − こちら)+(全面の全体 − こちら)
+  - 残りの回数は持っておき、他団体の申込が入って見込みが95%を下回った日に、見込みがいちばん上がる申込を足す
+    (1/2面の団体の2件目か、連盟の全面の2件目。見込みの計算は win_chance。2026-12-05 「他団体の数だけ足す」から変更)
+    他団体 = 同じ時間の(1/2面の全体 − こちら)と(全面の全体 − こちら)
   - 代表が管理画面「🗳 抽選申込」の平塚で○×を付けて「確定する」を押してから申し込む(確定のない月は申し込まない)
   - 期間中は毎日件数を読み、他団体が入れば「足す予定」として管理画面に出し、メールで知らせる(代表が確定し直す)
   - 最後に使える日(月末。第4月曜・年末年始を除く)の 21:30 と 22:30 は、代表の○×なしで「足す予定」を自動で申し込む
@@ -116,35 +117,73 @@ def rest_after(ids, used, plan, current):
     return rest
 
 
-def compete_adds(days_ok, plan, current, others, rest, zenmen):
-    """他団体の数だけ足す。足す分は「予定より多い分」として数え、もう足してあればその分は足さない。"""
+TARGET = 0.95        # 見込みがこれより低い日に、残りの回数から足す案を出す(2026-12-05)
+
+
+def win_chance(oh: int, of: int, th: int, tf: int) -> float:
+    """こちらが1/2面を1つでも、または全面を取れる見込み。
+    すべての申込(こちら1/2面 oh・全面 of、他団体1/2面 th・全面 tf)をくじ引きのように1列に並べ、前から順に
+    1/2面は空きがあれば当たり(1面使う)、全面は2面とも空いていれば当たり(2面使う)、として数える。
+    平塚の抽選の実際の順番(全面を先に抽選するか等)は分からないので、目安。"""
+    from functools import lru_cache
+
+    @lru_cache(maxsize=None)
+    def go(oh, of, th, tf, free):
+        n = oh + of + th + tf
+        if free == 0 or n == 0:
+            return 0.0
+        p = 0.0
+        if oh:
+            p += oh / n * 1.0
+        if of:
+            p += of / n * (1.0 if free == 2 else go(oh, of - 1, th, tf, free))
+        if th:
+            p += th / n * go(oh, of, th - 1, tf, free - 1)
+        if tf:
+            p += tf / n * (go(oh, of, th, tf - 1, 0) if free == 2 else go(oh, of, th, tf - 1, free))
+        return p
+
+    if oh + of == 0:
+        return 0.0
+    return go(oh, of, th, tf, 2)
+
+
+def chance_of(keys, oth):
+    c = Counter(parse_key(k)[1] for k in keys)
+    return win_chance(c["half"], c["full"], oth.get("half", 0), oth.get("full", 0))
+
+
+def compete_adds(days_ok, plan, current, others, rest, zenmen, target=TARGET):
+    """見込みが target より低い日に、見込みがいちばん上がる申込を1件ずつ足す(見込みの低い日から順に)。
+    others は {日: {"half": 他団体の1/2面, "full": 他団体の全面}}。同じ団体の同じ枠は2件まで。"""
     rest = dict(rest)
+    now = {d: list((Counter(plan.get(d, [])) | Counter(current.get(d, []))).elements()) for d in days_ok if plan.get(d)}
     adds = {}
-    for d in days_ok:
-        base = len(plan.get(d, []))
-        have = max(len(current.get(d, [])), base)
-        need = base + others.get(d, 0) - have
-        if need <= 0 or not plan.get(d):
-            continue
-        now = Counter(plan[d]) | Counter(current.get(d, []))   # 予定と今の申込の、キーごとの多いほう
-        got = []
-        for _ in range(need):
-            cand = []
+    while True:
+        low = sorted((chance_of(now[d], others.get(d, {})), d) for d in now if chance_of(now[d], others.get(d, {})) < target)
+        picked = False
+        for p0, d in low:
+            best = None
             for i, r in rest.items():
                 if r <= 0:
                     continue
                 k = key(i, "full" if i in zenmen else "half")
-                if now[k] + got.count(k) >= PER_SLOT_LIMIT:
+                if Counter(now[d])[k] >= PER_SLOT_LIMIT:
                     continue
-                cand.append((0 if i not in zenmen else 1, -r, i, k))   # 1/2面の団体を先に、残りの多い順
-            if not cand:
+                p1 = chance_of(now[d] + [k], others.get(d, {}))
+                if p1 <= p0 + 1e-9:
+                    continue
+                cand = (-p1, 0 if i not in zenmen else 1, -r, i, k)   # 見込みが上がる順、同じなら1/2面・残りの多い団体
+                best = min(best, cand) if best else cand
+            if best:
+                _, _, _, i, k = best
+                now[d].append(k)
+                adds.setdefault(d, []).append(k)
+                rest[i] -= 1
+                picked = True
                 break
-            _, _, i, k = min(cand)
-            got.append(k)
-            rest[i] -= 1
-        if got:
-            adds[d] = got
-    return adds
+        if not picked:
+            return adds
 
 
 def decided(doc, days):
@@ -192,7 +231,9 @@ def mail_body(ym, st, adds, names, note=""):
             lines.append(f"  {md(d)} 申込できない日(×・休館)")
             continue
         cur = st["current"].get(d, [])
-        lines.append(f"  {md(d)} {SLOT_NAME[s]} 連盟側{len(cur)}件・他団体{st['others'].get(d, 0)}件")
+        sp = st.get("split", {}).get(d, {})
+        lines.append(f"  {md(d)} {SLOT_NAME[s]} 連盟側{len(cur)}件・他団体{st['others'].get(d, 0)}件"
+                     f"(うち全面{sp.get('full', 0)}件)→ 見込み{round(chance_of(cur, sp) * 100)}%")
         if cur:
             lines.append("      " + "、".join(label(k, names) for k in cur))
     return "\n".join(lines)
@@ -236,7 +277,7 @@ def read_state(browser, accounts, year, month, zenmen):
         finally:
             ctx.close()
     half, full = counts["half"] or {}, counts["full"] or {}
-    slot, current, others, tally = {}, {}, {}, {}
+    slot, current, others, tally, split = {}, {}, {}, {}, {}
     for d in days:
         x = date.fromisoformat(d)
         s = pick_start(half, full, x.month, x.day)
@@ -251,10 +292,12 @@ def read_state(browser, accounts, year, month, zenmen):
                 current[d] += [key(i, f)] * c
                 mine[f] += c
         h, fu = half.get((x.month, x.day, s)), full.get((x.month, x.day, s))
-        others[d] = max((h if isinstance(h, int) else 0) - mine["half"], 0) + max((fu if isinstance(fu, int) else 0) - mine["full"], 0)
+        split[d] = {"half": max((h if isinstance(h, int) else 0) - mine["half"], 0),
+                    "full": max((fu if isinstance(fu, int) else 0) - mine["full"], 0)}
+        others[d] = split[d]["half"] + split[d]["full"]
         tally[d] = {"half": h if isinstance(h, int) else None, "full": fu if isinstance(fu, int) else None}
         print(f"[件数] {md(d)} {SLOT_NAME[s]} 1/2面{h}件・全面{fu}件(こちら{len(current[d])}件 → 他団体{others[d]}件)")
-    return {"days": days, "slot": slot, "current": current, "others": others, "tally": tally,
+    return {"days": days, "slot": slot, "current": current, "others": others, "split": split, "tally": tally,
             "used": used, "names": names, "failed": failed, "counts_ok": bool(counts["half"]) and bool(counts["full"])}
 
 
@@ -315,7 +358,15 @@ def save_plan(ym, st, ids, zenmen, doc):
     ok_days, _ = decided(doc, st["days"])
     ok_days = ok_days if ok_days is not None else [d for d in st["days"] if st["slot"].get(d)]
     rest = rest_after(ids, st["used"], plan, st["current"])
-    adds = compete_adds(ok_days, plan, st["current"], st["others"], rest, zenmen)
+    adds = compete_adds(ok_days, plan, st["current"], st["split"], rest, zenmen)
+    chance, chance_after = {}, {}
+    for d in st["days"]:
+        if not plan.get(d):
+            continue
+        base = list((Counter(plan[d]) | Counter(st["current"].get(d, []))).elements())
+        chance[d] = round(chance_of(base, st["split"].get(d, {})) * 100)
+        if adds.get(d):
+            chance_after[d] = round(chance_of(base + adds[d], st["split"].get(d, {})) * 100)
     data = {
         "version": 1, "place": "hiratsuka", "ym": ym,
         "at": datetime.now(JST).strftime("%m/%d %H:%M"),
@@ -325,6 +376,7 @@ def save_plan(ym, st, ids, zenmen, doc):
         "used": {str(k): v for k, v in st["used"].items()},
         "rest": {str(k): v for k, v in rest.items()},
         "add": adds, "failed": st["failed"], "counts_ok": st["counts_ok"],
+        "others_split": st["split"], "chance": chance, "chance_after": chance_after, "target": round(TARGET * 100),
         "last_day": last_open_day(*map(int, apply_month_of(ym))).isoformat(),
     }
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -437,7 +489,7 @@ def main():
         ok_days, want = decided(doc, st["days"])
         plan = base_plan(ids, zenmen, st["days"], st["slot"])
         rest = rest_after(ids, st["used"], plan, st["current"])
-        hint = compete_adds(ok_days or [], plan, st["current"], st["others"], rest, zenmen)
+        hint = compete_adds(ok_days or [], plan, st["current"], st["split"], rest, zenmen)
         adds, note = {}, ""
         if flow == "register":
             adds = missing(want, st["current"])
