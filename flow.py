@@ -307,7 +307,10 @@ def cmd_auto(today, final):
     n_add = sum(len(a["add"]) for a in actions.values())
     m = st["month"]
     who = lambda i: lc.who_label(i, names.get(i, ""))  # noqa: E731
-    head = ("15日22:45 残りの予備を見込みの低い枠に足しました" if final else "15日21時 代表の承認がない分を自動で申し込みました")
+    if n_add:
+        head = ("15日22:45 残りの予備を見込みの低い枠に足しました" if final else "15日21時 見込みが85%を下回った日などに自動で申し込みました")
+    else:   # 2026-12-06: 何も申し込まなかった回に「申し込みました」と書かない
+        head = ("15日22:45 足す予備や枠がなかったため、申し込んでいません" if final else "15日21時 足す必要のある日がなかったため、申し込んでいません")
     lines = [f"{st['year']}年{m}月分 {head}。", "", f"■ 追加 {n_add}件", ""]
     lines += report_lines(actions, who, live, bad) or ["  追加はありません。"]
     if failed:

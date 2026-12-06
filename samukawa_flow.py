@@ -450,14 +450,14 @@ def main():
         adds, note = {}, ""
         if flow == "register":
             adds = missing(want, st["current"])
-            note = "管理画面の確定を受けて申し込みました。"
+            note = "register"
         elif flow == "auto" and not (fixed or (doc and doc.get("days"))):
             note = "代表の確定がまだないため、申し込んでいません(件数を読んだだけ)。"
             print("[注意] 代表の確定がまだないため、申し込みません")
         elif flow == "auto":
             if step == "final":
                 adds = final_adds(ok_days, st["current"], st["others"], rest)
-                note = f"14日23:00:予備を{KEEP_FINAL}件残して、残りを見込みの低い日から配りました。"
+                note = "final"
             else:
                 adds = missing(want, st["current"]) if fixed else {}
                 cur2 = {d: st["current"][d] + adds.get(d, []) for d in st["days"]}
@@ -467,7 +467,7 @@ def main():
                         used2[i] = used2.get(i, 0) + 1
                 for d, ids_ in competition_adds(ok_days, cur2, st["others"], remaining(sorted(st["used"]), used2)).items():
                     adds.setdefault(d, []).extend(ids_)
-                note = "決めた割り振りのうち未申込の分と、他団体の申込に合わせた予備を申し込みました。"
+                note = "daily"
         done, lines = apply_all(browser, accounts, adds, mode) if adds else ({}, [])
         browser.close()
 
@@ -484,6 +484,17 @@ def main():
                               "result": {"checked_at": datetime.now(JST).strftime("%m/%d %H:%M"),
                                          "lines": lines or ["足りない分はありませんでした"]}}, token)
 
+    # 2026-12-06: 何も申し込まなかった回に「申し込みました」と書かない。申し込んだかどうかで文を分ける
+    now_hm = datetime.now(JST).strftime("%m/%d %H:%M")
+    if note == "register":
+        note = (f"{now_hm} 管理画面の確定を受けて、足りない分を申し込みました。" if done
+                else f"{now_hm} 管理画面の確定を確認しました。足りない分はなかったので、今回は申し込んでいません。")
+    elif note == "final":
+        note = (f"{now_hm}(締切日の最後の配分) 予備を{KEEP_FINAL}件残して、残りを見込みの低い日から申し込みました。" if done
+                else f"{now_hm}(締切日の最後の配分) 配る予備や、足す必要のある日がなかったため、今回は申し込んでいません。")
+    elif note == "daily":
+        note = (f"{now_hm}の確認: 他団体の申込に合わせて、予備から申し込みました(下の「今回 申し込んだ分」)。" if done
+                else f"{now_hm}の確認: 他団体の申込は増えていないため、今回は申し込んでいません。今の申込の状況をお知らせします。")
     xs = [d for d in st["days"] if d not in ok_days and st["current"].get(d)]
     if xs:
         note += "\n※ ×にした日にも申込が入っています(自動では取り消しません): " + "、".join(md(d) for d in xs)
