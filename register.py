@@ -578,7 +578,10 @@ def main():
     names = {i: lc.GROUP_NAMES.get(uid, "") for (i, uid, _p) in accounts}
     n_add = sum(len(v) for v in adds.values())
     n_cancel = sum(len(v) for v in cancels.values())
-    head = "登録しました" if live else "登録予定を確認しました(まだ申込はしていません)"
+    if not adds and not cancels:   # 2026-12-06: 何もしなかった回に「登録しました」と書かない
+        head = "確定を受け付けました(足す分・取り消す分はなかったので、申込は変えていません)"
+    else:
+        head = "登録しました" if live else "登録予定を確認しました(まだ申込はしていません)"
     lines_admin = [f"追加 {n_add}件 / 取消 {n_cancel}件"]  # 管理画面用(ID番号のみ)
     lines_mail = [f"{y}年{m}月分 抽選申込: {head}", "", f"■ 追加 {n_add}件 / 取消 {n_cancel}件", ""]
     for i in sorted(set(adds) | set(cancels)):
