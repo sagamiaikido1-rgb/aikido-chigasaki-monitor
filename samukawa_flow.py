@@ -6,8 +6,10 @@
   - 申込期間は2か月前の1日5時〜14日。1つのIDで月4回まで。対象は土曜の昼だけ
     (昼が×の週は夕・夜に移さず、ほかの週に回す)
   - 初めは各土曜に2件ずつ(IDを公平に割り振る)。残りは予備
-  - 期間中は毎日23:30に件数を読み、ほかの団体の申込があれば、その数だけ予備から足す
-  - 14日は23:00に、予備を2件だけ残して、見込みの低い日から順に残りを配る。
+  - 期間中は毎日件数を読み、ほかの団体の申込が入った日には「足す案」(他団体の数だけ予備から)を
+    管理画面とメールで代表に示す。代表が○を付けて確定すれば申し込む(2026-12-07 決定。それまでの「毎日23:30に自動で足す」から変更)
+  - 代表が決めるのは14日18時まで。決めなかった分と、そのあとに入った他団体の分は自動で足す:
+    14日23:00に、予備を2件だけ残して、見込みの低い日から順に残りを配る。
     そのあと23:30と23:45にもう一度読み、新しく入った他団体の数だけ足す(締切は23:59)
   - 代表は管理画面「🗳 抽選申込」の寒川で、土曜ごとに○×を付けて確定する
     (Firestore lottery_requests/samukawa_YYYY-MM)。×の日には足さない。
@@ -201,7 +203,7 @@ def md(d: str) -> str:
     return f"{x.month}/{x.day}(土)"
 
 
-def mail_body(ym, days, current, others, adds, names, note=""):
+def mail_body(ym, days, current, others, adds, names, note="", hint=None):
     lines = [f"寒川 {int(ym[5:])}月分(武道場畳・土曜 昼12:00-15:00)の抽選申込", ""]
     if note:
         lines += [note, ""]
@@ -209,6 +211,13 @@ def mail_body(ym, days, current, others, adds, names, note=""):
         lines.append("■ 今回 申し込んだ分")
         for d, ids in sorted(adds.items()):
             lines.append(f"  {md(d)} " + "、".join(names.get(i) or f"ID{i}" for i in ids))
+        lines.append("")
+    if hint:
+        lines.append("■ 足す案(○を付けて確定すると申し込みます)")
+        for d, ids in sorted(hint.items()):
+            n = len(current.get(d, [])) + len(ids)
+            lines.append(f"  {md(d)} ＋{len(ids)}件 " + "、".join(names.get(i) or f"ID{i}" for i in ids)
+                         + f" → 見込み{round(chance(n, others.get(d, 0)) * 100)}%")
         lines.append("")
     lines.append("■ 今の申込(土曜ごと)")
     for d in days:
@@ -439,6 +448,12 @@ def main():
                 rg.fs_update(doc_id, {"status": "一部失敗"}, token)
             sys.exit(1)
         fs_names(token, st["names"])
+        old_add = {}
+        try:
+            with open(f"{OUT_DIR}/samukawa_flow_{ym}.json", encoding="utf-8") as f:
+                old_add = json.load(f).get("add") or {}
+        except (OSError, ValueError):
+            pass
         ok_days, want = decided_days(doc, st["days"])
         fixed = load_fixed(ym)
         if fixed:   # 代表と決めた割り振りは、確定の中身より先に入れる(×の日を除く)
@@ -476,7 +491,7 @@ def main():
         for i in ids:
             st["used"][i] = st["used"].get(i, 0) + 1
     rest = remaining(sorted(st["used"]), st["used"])
-    save_plan(ym, st, doc, ok_days)
+    data = save_plan(ym, st, doc, ok_days)
 
     if flow == "register" and token:
         fail = any(("失敗" in ln or "要確認" in ln or "ログインでき" in ln) for ln in lines)
@@ -498,6 +513,16 @@ def main():
     xs = [d for d in st["days"] if d not in ok_days and st["current"].get(d)]
     if xs:
         note += "\n※ ×にした日にも申込が入っています(自動では取り消しません): " + "、".join(md(d) for d in xs)
+    if flow == "check":   # 2026-12-07: 読むだけの回は、新しく「足す案」が出たときだけ代表に知らせる
+        new_add = (data or {}).get("add") or {}
+        if new_add and new_add != old_add and os.environ.get("SEND_MAIL", "1") != "0" and (doc or load_fixed(ym)):
+            ca.send_mail(f"【合気道】寒川 {month}月 他団体の申込が入りました", mail_body(
+                ym, st["days"], st["current"], st["others"], {}, st["names"],
+                f"{now_hm}の確認: 他団体の申込が入った日があります。下の「足す案」を見て、管理画面の寒川で○を付けて「確定する」を押してください(14日18時まで)。\n"
+                "決めなかった分は、14日23時に自動で足します。足したくない日は×を付けて確定してください。",
+                hint=new_add))
+            print("メールを送信しました。")
+        return
     if done or (flow == "register") or os.environ.get("SEND_MAIL") == "1":
         if os.environ.get("SEND_MAIL", "1") != "0":
             ca.send_mail(f"【合気道】寒川 {month}月 抽選申込" + ("(申込あり)" if done else ""),
