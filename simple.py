@@ -78,14 +78,12 @@ def win(ours, others):
 
 
 def others_for(g, room, counts, ours):
-    """その部屋で争う他団体の数。
-    柔道場: 柔道場の抽選(n)(柔道場＋柔剣道場への申込)から連盟を引いた数。剣道場だけの団体とは争わない
-    柔剣道場: 柔剣道場の抽選(n)(その時間帯の全部)から連盟を引いた数
-    counts: {枠(部屋付き): 抽選(n)}"""
-    if room == "kenjo":
-        n = counts.get(g + " 柔剣", counts.get(g, 0))
-    else:
-        n = counts.get(g, 0)
+    """その稽古枠で争う他団体の数。
+    2026-12-06 決定: 柔道場に申し込む日も、柔剣道場の画面の抽選(n)(柔道場・柔剣道場・剣道場への申込すべて)で数える。
+    剣道場だけの申込が柔道場とぶつからないかは分からないため、多めに(安全側に)見積もる。抽選分析タブと同じ数え方。
+    柔剣道場の数がない枠(水曜夜など)は、柔道場の抽選(n)。
+    counts: {枠(部屋付き): 抽選(n)}、ours: その枠の連盟の申込(柔道場・柔剣道場の合計)"""
+    n = counts.get(g + " 柔剣", counts.get(g, 0))
     return max(n - ours, 0)
 
 
@@ -114,7 +112,8 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
         room = rooms.get(s["g"], s["room"])
         k = key_of(s["g"], room)
         ours = sum(1 for v in cur.values() if k in v)
-        o = others_for(s["g"], room, counts, ours)
+        both = sum(1 for v in cur.values() if s["g"] in v or s["g"] + " 柔剣" in v)
+        o = others_for(s["g"], room, counts, both)
         rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o,
                      "before": round(win(ours, o), 4), "add": []})
     while True:

@@ -58,8 +58,8 @@ for g, v in st["plan"].items():
 site["current"] = cur
 S = "2027-02-21 0900-1200"
 site["counts"] = {g: 6 for g in st["plan"]}
-site["counts"][S] = 8
-site["counts"][S + " 柔剣"] = 11
+site["counts"][S] = 6
+site["counts"][S + " 柔剣"] = 8          # 日曜朝は柔剣道場の画面の数で数える(他団体2)
 n0 = len(sent)
 flow.cmd_check(date(2026, 12, 10))
 assert len(sent) == n0 + 1 and "見込み" in sent[-1][0]
