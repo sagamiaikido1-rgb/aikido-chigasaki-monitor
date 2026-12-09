@@ -100,10 +100,18 @@ doc["v"] = {"days": {S: {"ok": False, "room": "judo", "ids": []}}}
 flow.cmd_auto(date(2026, 12, 15), final=False)
 acts = flow.load_state("2027-02")["auto"]["21"]["actions"]
 assert not any(S in k for a in acts.values() for k in a["add"] + a["cancel"])
-# 22:45 の使い切りはやめた(何もしない)
+# 締切前(21:30〜): 18時すぎより他団体が増えた日だけ、見込みに関係なく9件まで足す
 doc["v"] = None
+n2 = len(sent)
+flow.cmd_auto(date(2026, 12, 15), final=True)          # まだ増えていない → 何もしない・メールなし
+st = flow.load_state("2027-02")
+assert st["auto"]["late"][-1]["actions"] == {} and len(sent) == n2
+assert st["decide_others"][S] == 2
+site["counts"][S + " 柔剣"] += 1                       # 2/21 に他団体が1件増えた
 flow.cmd_auto(date(2026, 12, 15), final=True)
-assert "final" not in flow.load_state("2027-02").get("auto", {})
+acts = flow.load_state("2027-02")["auto"]["late"][-1]["actions"]
+n_add = sum(len(a["add"]) for a in acts.values())
+assert n_add == 9 - 6 and all(a["add"] == [S] for a in acts.values()) and len(sent) == n2 + 1
 # 15日でなければ動かない
 os.environ.pop("PLAN_MONTH")
 flow.cmd_auto(date(2026, 12, 14), final=True)
