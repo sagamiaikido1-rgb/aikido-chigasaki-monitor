@@ -1,9 +1,10 @@
 """新しい申込の流れ(2026-11-19 決定)。計算は simple.py、サイトの読み書きは register.py / plan.py を使う。
 
   python flow.py plan     1日 0時すぎ: 空き状況を読み、各枠6件の案を作る(申し込みはしない)
-  python flow.py check    2〜15日 18時(15日は9時・15時も): 件数を読み、見込みが85%を切った枠に足す案。必要ならメール
+  python flow.py check    2〜15日 18時(15日は9時・15時も): 件数を読み、見込みが80%を切った枠に足す案(1枠9件まで)。必要ならメール。
+                          15日18時の回は、代表に日ごとに足す件数を決めてもらうメールを送る(2026-12-09)
   python flow.py auto21   15日 21時: 代表の承認がない分(1日の案・足す案)を自動で登録
-  python flow.py final    15日 22:45: 残りの予備を、見込みの低い枠から使い切る
+  python flow.py final    (2026-12-09 にやめた。何もしない)
 
 記録: plan/flow_YYYY-MM.json(管理画面が読む。ID番号と日付だけ)、plan/history_YYYY-MM.jsonl(IDごとの記録)
 環境変数: PLAN_MONTH=YYYY-MM(対象月)、FORCE=1(日付の決まりを無視)、REGISTER_MODE=live(本番。ほかは確認のみ)、SEND_MAIL=0
@@ -189,28 +190,53 @@ def cmd_check(today):
     low = [r for r in rows if r["add"]]
     sig = sorted([r["g"], len(r["add"])] for r in low)
     notify = bool(low) and sig != st.get("notified_sig")
+    # 2026-12-09: 15日の18時の読み取りのあとは、代表が足す件数を決めるためのメールを必ず送る(1回だけ)
+    decide = (today.day == 15 and (datetime.now(plan.JST).hour >= 17 or os.environ.get("FORCE_DECIDE") == "1")
+              and not st.get("decide_sent"))
     if os.environ.get("FORCE_MAIL", "0") == "1":
         notify = True
     if notify:
         st["notified_sig"] = sig
+    if decide:
+        st["decide_sent"] = now_text()
     save_state(ym, st)
-    print(f"見込みが85%を切った枠: {len(low)}")
-    if not notify:
-        print("メールは送りません(85%を切った枠がない、または前のお知らせと同じ)")
-        return
     y, m = st["year"], st["month"]
-    lines = [f"{y}年{m}月分 当選の見込みが85%を切った日があります({today.month}/{today.day} {now_text()[11:]}時点)。", ""]
+    if decide:
+        send_decide(st, rows, today)
+        return
+    print(f"見込みが80%を切った枠: {len(low)}")
+    if not notify:
+        print("メールは送りません(80%を切った枠がない、または前のお知らせと同じ)")
+        return
+    lines = [f"{y}年{m}月分 当選の見込みが80%を切った日があります({today.month}/{today.day} {now_text()[11:]}時点)。", ""]
     for r in low:
         lines.append(f"  {day_label(r['g'])}{'・柔剣道場' if r['room'] == 'kenjo' else ''}: 連盟{r['ours']}・他団体{r['others']} "
-                     f"→ 見込み{r['before']:.0%}。提案: ＋{len(r['add'])}件{ids_text(r['add'])}で{r['after']:.0%}")
+                     f"→ 見込み{r['before']:.0%}。提案: ＋{len(r['add'])}件で{r['after']:.0%}(1枠9件まで)")
     if today.day < 15:   # 2026-12-06 決定: 2〜14日は見るだけ。足す分は15日にまとめて判断する
         lines += ["", "今は見るだけで大丈夫です。確定の操作はいりません。",
-                  "15日に全部の日の数を見直し、21時に見込みが85%を下回った日へ自動で足します（22:45に残りの予備も配ります）。",
-                  "稽古が要らない日や、柔／柔剣を変えたい日があるときだけ、管理画面の「🗳 抽選申込」で直して「確定する」を押してください。"]
+                  "15日の18時すぎに、日ごとに足す件数(1枠9件まで)を決めていただくメールをお送りします。"]
     else:
-        lines += ["", "21時に、見込みが85%を下回った日へ自動で足します（22:45に残りの予備も配ります）。",
-                  "足したくない日があるときだけ、21時までに管理画面の「🗳 抽選申込」で×を付けて「確定する」を押してください。"]
+        lines += ["", "18時すぎに、日ごとに足す件数を決めていただくメールをお送りします。"]
     send(f"【合気道】{m}月分 見込みが下がった日 {len(low)}つ", lines)
+
+
+def send_decide(st, rows, today):
+    """15日18時すぎ: 代表に、日ごとに足す件数(1枠9件まで)と、そのときの見込みを示す。"""
+    y, m = st["year"], st["month"]
+    lines = [f"{y}年{m}月分 今日は締切日です。日ごとに足す件数を決めてください({now_text()[11:]}時点の数)。", "",
+             "■ 18:30までに、管理画面の「🗳 抽選申込」で、日ごとに足す件数を選んで「確定する」を押してください。",
+             f"  1つの日に入れる連盟の申込は{simple.SLOT_MAX}件までです。見込みは80%が目安ですが、届かなくてもかまいません。",
+             "  確定から30分ほどで申し込みます(18:30までに決まらなかった日は、21時に提案のとおり申し込みます)。", ""]
+    for r in rows:
+        opts = r.get("options") or [r["before"]]
+        if len(opts) <= 1 and not r["others"]:
+            continue
+        line = "  ".join(f"＋{n}:{p:.0%}" for n, p in enumerate(opts))
+        lines.append(f"  {day_label(r['g'])}{'・柔剣道場' if r['room'] == 'kenjo' else ''}: 連盟{r['both']}・他団体{r['others']}"
+                     f"(提案 ＋{len(r['add'])}件)")
+        lines.append(f"      {line}" if len(opts) > 1 else f"      上限の{simple.SLOT_MAX}件に達しています(見込み{opts[0]:.0%})")
+    lines += ["", "他団体がいない日・見込みが十分な日は載せていません。"]
+    send(f"【合気道】{m}月分 今日18:30までに足す件数を決めてください", lines)
 
 
 # ---------------------------------------------------------------- 15日: 自動登録
@@ -277,12 +303,13 @@ def cmd_auto(today, final):
     slots = [s for s in st["slots"] if s["g"] not in off]
     for i in failed:                                  # 読めなかったIDは使わない
         current[i] = {"x"} | {f"9999-{n}" for n in range(simple.CAP)}
-    if final:
-        rows = simple.propose(slots, current, counts, rooms=rooms, fill_all=True)
-        want = {r["g"]: {"ok": True, "room": r["room"], "ids": r["add"]} for r in rows if r["add"]}
-        by = "23時の自動"
-    else:
-        # 代表の決定がない日は1日の案のとおり。決定がある日はそのID。そのうえで、85%に戻る分を足す
+    if final:   # 2026-12-09 決定: 予備を使い切る処理はやめた(1枠に申込を積み上げないため)
+        print("予備の使い切り(22:45)は、2026年12月9日にやめました。何もしません。")
+        return
+    if True:
+        # 15日に代表が足す件数を決めた(final15)ときは、その内容だけで申し込む(足し増ししない)。
+        # 決めていないときは、決定のある日はそのID・ない日は1日の案に、80%に戻る分を足す(1枠9件まで)
+        final15 = bool((doc or {}).get("final15"))
         want = {}
         sim = {i: set(v) for i, v in current.items()}
         for s in slots:
@@ -293,9 +320,10 @@ def cmd_auto(today, final):
             want[g] = {"ok": True, "room": room, "ids": ids}
             for i in ids:
                 sim.setdefault(i, set()).add(simple.key_of(g, room))
-        for r in simple.propose(slots, sim, counts, rooms=rooms):
-            want[r["g"]]["ids"] = want[r["g"]]["ids"] + r["add"]
-        by = "21時の自動"
+        if not final15:
+            for r in simple.propose(slots, sim, counts, rooms=rooms):
+                want[r["g"]]["ids"] = want[r["g"]]["ids"] + r["add"]
+        by = "代表の決定(15日)" if final15 else "21時の自動"
     for i in failed:
         current.pop(i, None)
     actions = simple.days_to_actions(want, current)
@@ -308,15 +336,16 @@ def cmd_auto(today, final):
     m = st["month"]
     who = lambda i: lc.who_label(i, names.get(i, ""))  # noqa: E731
     if n_add:
-        head = ("15日22:45 残りの予備を見込みの低い枠に足しました" if final else "15日21時 見込みが85%を下回った日などに自動で申し込みました")
+        head = ("15日21時 代表が決めた件数で申し込みました" if final15
+                else "15日21時 代表の決定がなかったため、提案(80%まで・1枠9件まで)のとおり申し込みました")
     else:   # 2026-12-06: 何も申し込まなかった回に「申し込みました」と書かない
-        head = ("15日22:45 足す予備や枠がなかったため、申し込んでいません" if final else "15日21時 足す必要のある日がなかったため、申し込んでいません")
+        head = "15日21時 足す必要のある日がなかったため、申し込んでいません"
     lines = [f"{st['year']}年{m}月分 {head}。", "", f"■ 追加 {n_add}件", ""]
     lines += report_lines(actions, who, live, bad) or ["  追加はありません。"]
     if failed:
         lines.append("※ 読めなかったID(使っていません): " + "、".join(map(str, failed)))
     lines += ["", "締切は今日 23:59 です。"]
-    send(f"【合気道】{m}月分 " + ("最後の自動追加" if final else "21時の自動登録") + f" {n_add}件" + ("(要確認あり)" if bad else ""), lines)
+    send(f"【合気道】{m}月分 21時の申込 {n_add}件" + ("(要確認あり)" if bad else ""), lines)
 
 
 def main():

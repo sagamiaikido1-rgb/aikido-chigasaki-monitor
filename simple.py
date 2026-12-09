@@ -1,10 +1,12 @@
 """2026-11-19 決定の新しい申込の仕組み(代表へのヒアリングを踏まえて)。
 
 - 1日の案: どの稽古枠も柔道場6件(日曜朝が×で夜が空いていれば夜に1件)。残り(72件の残り)は予備
-- 当選の見込み = 連盟の件数 ÷ (連盟＋他団体)。目標 85%。下回った枠に、戻る件数を足す案を出す
+- 当選の見込み = 連盟の件数 ÷ (連盟＋他団体)。目標 80%(目安)。下回った枠に、戻る件数を足す案を出す。
+  ただし1枠の連盟の申込は9件まで(柔道場＋柔剣道場の合計。2026-12-09 決定)
 - 日曜朝は代表が「柔/柔剣」を選べる(15日18時まで)。柔剣道場は剣道場だけの団体とも争う
 - IDは登録の新しい順に使う(plan/id_registered.json)。画面には番号を( )で添えるだけ
-- 登録は代表の承認の後。15日21時に未承認の分を自動登録、23時に残りの予備を見込みの低い枠から使い切る
+- 15日は代表が18:30までに、日ごとに足す件数(1枠9件まで)を決める。21時にその件数で申し込む。
+  予備を使い切る処理はやめた(2026-12-09)
 
 ここは計算だけ(サイトには触れない)。枠の文字列は "YYYY-MM-DD HHMM-HHMM"、柔剣道場は末尾に " 柔剣"。
 """
@@ -15,7 +17,8 @@ import math
 import alloc
 
 START = 6          # 1日の案の1枠の件数
-TARGET = 0.85      # 目標の当選の見込み
+TARGET = 0.80      # 目標の当選の見込み(2026-12-09: 85% → 80%。届かなくてもよい目安)
+SLOT_MAX = 9       # 1つの稽古枠に入れる連盟の申込の上限(柔道場＋柔剣道場の合計。2026-12-09 決定)
 CAP = alloc.CAP    # 1IDの上限(総合体育館で4件)
 ROOM_KEY = {"judo": "", "kenjo": " 柔剣"}
 
@@ -99,7 +102,7 @@ def _free_ids(g, current, order, cap):
     return [i for i in order if len(current.get(i, ())) < cap and not any(k[:10] == d for k in current.get(i, ()))]
 
 
-def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARGET, fill_all=False):
+def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARGET, fill_all=False, slot_max=SLOT_MAX):
     """見込みが target を下回った枠に、戻るまで足す案(予備が足りなければ見込みの低い枠から)。
     fill_all=True(15日23時): 目標に届いた後も、予備がなくなるまで見込みの低い枠に1件ずつ足す。
     current: {ID: set(枠)}、rooms: {稽古枠: "judo"/"kenjo"}(代表の選択。なければ枠の既定)
@@ -114,7 +117,7 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
         ours = sum(1 for v in cur.values() if k in v)
         both = sum(1 for v in cur.values() if s["g"] in v or s["g"] + " 柔剣" in v)
         o = others_for(s["g"], room, counts, both)
-        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o,
+        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o, "both": both,
                      "before": round(win(ours, o), 4), "add": []})
     while True:
         cand = []
@@ -123,6 +126,8 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
             p = win(n, r["others"])
             want = need_for(r["others"], target) > n
             if not (want or (fill_all and r["kind"] != "日曜夜")):
+                continue
+            if r["both"] + len(r["add"]) >= slot_max:   # 1枠の上限(9件)を超えて足さない
                 continue
             if not _free_ids(r["g"], cur, order, cap):
                 continue
@@ -136,6 +141,8 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
         r["add"].append(i)
     for r in rows:
         r["after"] = round(win(r["ours"] + len(r["add"]), r["others"]), 4)
+        # 上限までの選択肢(＋0〜): 足す件数ごとの見込み。15日に代表が選ぶ
+        r["options"] = [round(win(r["ours"] + n, r["others"]), 4) for n in range(max(slot_max - r["both"], 0) + 1)]
     return rows
 
 

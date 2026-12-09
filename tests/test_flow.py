@@ -67,13 +67,28 @@ flow.cmd_check(date(2026, 12, 11))          # 同じ状況は繰り返し送ら�
 assert len(sent) == n0 + 1
 st = flow.load_state("2027-02")
 r = [x for x in st["check"]["rows"] if x["g"] == S][0]
-assert len(r["add"]) == 6
+assert len(r["add"]) == 2 and r["both"] == 6 and len(r["options"]) == 4   # 80%まで(＋2)、上限9件まで(＋3)
 
-# 15日21時: 代表の決定がない → 1日の案は申込済み、足す案6件を自動(確認のみなので記録なし)
+# 15日18時すぎ: 代表に足す件数を決めてもらうメール(1回だけ)
+os.environ["FORCE_DECIDE"] = "1"
+n1 = len(sent)
+flow.cmd_check(date(2026, 12, 15))
+assert len(sent) == n1 + 1 and "決めてください" in sent[-1][0] and "＋3:" in "\n".join(sent[-1][1])
+flow.cmd_check(date(2026, 12, 15))
+assert len(sent) == n1 + 1
+os.environ.pop("FORCE_DECIDE")
+
+# 15日21時: 代表の決定がない → 1日の案は申込済み、提案2件を自動(確認のみなので記録なし)
 flow.cmd_auto(date(2026, 12, 15), final=False)
 st = flow.load_state("2027-02")
 acts = st["auto"]["21"]["actions"]
-assert sum(len(a["add"]) for a in acts.values()) == 6 and all(S in a["add"] for a in acts.values())
+assert sum(len(a["add"]) for a in acts.values()) == 2 and all(S in a["add"] for a in acts.values())
+# 15日に代表が件数を決めた(final15) → その内容だけ(足し増ししない)。2/21 は＋3件で9件
+extra = [i for i in range(18, 0, -1) if not any(k[:10] == S[:10] for k in cur[i])][:3]
+doc["v"] = {"final15": True, "days": {S: {"ok": True, "room": "judo", "ids": st["plan"][S] + extra}}}
+flow.cmd_auto(date(2026, 12, 15), final=False)
+acts = flow.load_state("2027-02")["auto"]["21"]["actions"]
+assert sorted(map(int, acts)) == sorted(extra) and all(a["add"] == [S] for a in acts.values())
 # 代表が 2/21 を柔剣にしていた場合: 柔道場の6件を柔剣道場へ移し、さらに足す
 doc["v"] = {"days": {S: {"ok": True, "room": "kenjo", "ids": st["plan"][S]}}}
 flow.cmd_auto(date(2026, 12, 15), final=False)
@@ -85,12 +100,10 @@ doc["v"] = {"days": {S: {"ok": False, "room": "judo", "ids": []}}}
 flow.cmd_auto(date(2026, 12, 15), final=False)
 acts = flow.load_state("2027-02")["auto"]["21"]["actions"]
 assert not any(S in k for a in acts.values() for k in a["add"] + a["cancel"])
-# 22:45: 残りを使い切る
+# 22:45 の使い切りはやめた(何もしない)
 doc["v"] = None
 flow.cmd_auto(date(2026, 12, 15), final=True)
-acts = flow.load_state("2027-02")["auto"]["final"]["actions"]
-n_add = sum(len(a["add"]) for a in acts.values())
-assert 48 + n_add <= 72 and n_add >= 20
+assert "final" not in flow.load_state("2027-02").get("auto", {})
 # 15日でなければ動かない
 os.environ.pop("PLAN_MONTH")
 flow.cmd_auto(date(2026, 12, 14), final=True)
