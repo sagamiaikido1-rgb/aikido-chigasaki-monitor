@@ -28,9 +28,23 @@ def test_pick_start_falls_back():
 def test_base_plan_and_rest():
     slot = {"2027-02-07": "15:00", "2027-02-14": None, "2027-02-21": "15:00", "2027-02-28": "15:00"}
     plan = hf.base_plan([1, 2, 3, 4], {3}, DAYS, slot)
-    assert plan["2027-02-07"] == ["1@half", "2@half", "3@full", "4@half"] and plan["2027-02-14"] == []
+    # 連盟(ID3)は毎週全面、ほかは1/2面を1件ずつ交代(×の日は飛ばす)。毎週2件 (2026-12-12)
+    assert plan == {"2027-02-07": ["3@full", "1@half"], "2027-02-14": [],
+                    "2027-02-21": ["3@full", "2@half"], "2027-02-28": ["3@full", "4@half"]}
     rest = hf.rest_after([1, 2, 3, 4], {}, plan, {})
-    assert rest == {1: 2, 2: 2, 3: 2, 4: 2}
+    assert rest == {1: 4, 2: 4, 3: 2, 4: 4}
+    # 次の月は、前の月の続きから
+    mar = hf.sundays(2027, 3)
+    assert hf.base_plan([1, 2, 3, 4], {3}, mar, {d: "15:00" for d in mar})["2027-03-07"] == ["3@full", "1@half"]
+    apr = hf.sundays(2027, 4)
+    assert hf.base_plan([1, 2, 3, 4], {3}, apr, {d: "15:00" for d in apr})["2027-04-04"] == ["3@full", "2@half"]
+
+
+def test_compete_adds_max_per_day():
+    slot = {d: "15:00" for d in DAYS}
+    plan = hf.base_plan([1, 2, 3, 4], {3}, DAYS, slot)
+    adds = hf.compete_adds(DAYS, plan, {}, {"2027-02-07": {"half": 5, "full": 2}}, {1: 4, 2: 4, 3: 4, 4: 4}, {3})
+    assert len(plan["2027-02-07"]) + len(adds["2027-02-07"]) == 4   # 足しても1日4件まで
 
 
 def test_win_chance():

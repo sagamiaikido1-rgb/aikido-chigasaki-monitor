@@ -6,9 +6,11 @@
   - 申込期間は利用月の2か月前の1日〜末日。1つの団体で月5件まで(全施設の合計)
   - 予約サイトは 6:00〜23:00 だけ使える。毎月第4月曜(保守日)と年末年始は使えない
   - 相模合気道連盟は毎週日曜の昼(15〜17時)を「全面」で1件ずつ(どの団体が全面かは plan/hiratsuka_rules.json)
-  - ほかの3団体は毎週日曜の昼を「1/2面」で1件ずつ。昼が×の日は夕(17時)、夕も×なら夜(19時)。どれも×なら申し込まない
+  - ほかの3団体は、1/2面を日曜ごとに1件だけ交代で。つまり毎週2件(目立たないように。2026-12-12 代表了解。前は3団体とも毎週)
+    昼が×の日は夕(17時)、夕も×なら夜(19時)。どれも×なら申し込まない
   - 残りの回数は持っておき、他団体の申込が入って見込みが95%を下回った日に、見込みがいちばん上がる申込を足す
     (1/2面の団体の2件目か、連盟の全面の2件目。見込みの計算は win_chance。2026-12-05 「他団体の数だけ足す」から変更)
+    足しても1つの日曜は4件まで(2026-12-12)
     他団体 = 同じ時間の(1/2面の全体 − こちら)と(全面の全体 − こちら)
   - 代表が管理画面「🗳 抽選申込」の平塚で○×を付けて「確定する」を押してから申し込む(確定のない月は申し込まない)
   - 期間中は毎日件数を読み、他団体が入れば「足す予定」として管理画面に出し、メールで知らせる(代表が確定し直す)
@@ -95,14 +97,26 @@ def pick_start(half_counts, full_counts, m, d):
     return None
 
 
+ROTATE_FROM = (2027, 2)   # 1/2面の交代の起点(2027年2月は ID の若い順に 1→2→4)
+
+
 def base_plan(ids, zenmen, days, slot):
-    """各日曜に、1/2面の団体は1件ずつ、全面の団体は全面で1件ずつ。"""
-    plan = {}
-    for d in days:
-        if not slot.get(d):
-            plan[d] = []
-            continue
-        plan[d] = [key(i, "full" if i in zenmen else "half") for i in ids]
+    """各日曜に、全面の団体は全面で1件ずつ。ほかの団体は1/2面を1件だけ、日曜ごとに交代で(2026-12-12 代表了解)。
+    交代は使える日曜の順に ID の若い順。月が変わると、前の月の続きの団体から始める(月の日曜の数のちがいで偏らないよう、目安)。"""
+    plan = {d: [] for d in days}
+    ok = [d for d in days if slot.get(d)]
+    halves = [i for i in ids if i not in zenmen]
+    start = 0
+    if ok and halves:
+        y, m = (int(x) for x in ok[0][:7].split("-"))
+        yy, mm = ROTATE_FROM
+        while (yy, mm) < (y, m):            # 前の月までの日曜の数だけ進める(2027年2月は使える日曜が3回)
+            start += 3 if (yy, mm) == ROTATE_FROM else len(sundays(yy, mm))
+            yy, mm = (yy + 1, 1) if mm == 12 else (yy, mm + 1)
+    for n, d in enumerate(ok):
+        plan[d] = [key(i, "full") for i in ids if i in zenmen]
+        if halves:
+            plan[d].append(key(halves[(start + n) % len(halves)], "half"))
     return plan
 
 
@@ -119,6 +133,7 @@ def rest_after(ids, used, plan, current):
 
 
 TARGET = 0.95        # 見込みがこれより低い日に、残りの回数から足す案を出す(2026-12-05)
+MAX_PER_DAY = 4      # 1つの日曜は、足しても4件まで(目立たないように。2026-12-12 代表了解)
 
 
 def win_chance(oh: int, of: int, th: int, tf: int) -> float:
@@ -164,6 +179,8 @@ def compete_adds(days_ok, plan, current, others, rest, zenmen, target=TARGET):
         low = sorted((chance_of(now[d], others.get(d, {})), d) for d in now if chance_of(now[d], others.get(d, {})) < target)
         picked = False
         for p0, d in low:
+            if len(now[d]) >= MAX_PER_DAY:
+                continue
             best = None
             for i, r in rest.items():
                 if r <= 0:
