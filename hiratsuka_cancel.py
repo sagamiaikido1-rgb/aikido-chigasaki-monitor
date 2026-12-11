@@ -7,7 +7,7 @@
   CANCEL_DATE  : 日付(例 2027-02-07)
   CANCEL_START : 開始時刻(例 15:00)
   CANCEL_FACE  : half(1/2面) / full(全面)
-  APPLY_MODE   : dry = 一覧で取り消す行を見つけ、行の「選択」で開く画面を調べるだけ(取り消さない)
+  APPLY_MODE   : dry = 一覧で取り消す行を見つけて「選択」まで(「抽選取消」は押さない)
                  run = 取り消す(最後の確認の画面の文言・日付を確かめてから押す)
 
 安全のため
@@ -124,37 +124,37 @@ def main():
         if res["n"] < 1:
             raise RuntimeError("取り消す行が画面で見つかりません")
 
-        # 行の「選択」(画像ボタン)を押すと、その申込の画面が開く(2026-12-12 dry で確認)。開くだけなら何も変わらない
+        # 平塚の画面(2026-12-12 大川さんの画面写真で確認): 行の「選択」で取り消す申込を選び、下の赤い「抽選取消」を押す
         row = page.locator("[data-cancel-row='0']")
-        sel = row.locator("input[type=image], a, button, input[type=button], input[type=submit]")
-        if not sel.count():
-            raise RuntimeError("行の中に「選択」がありません")
+        sel = row.locator("input[type=image]")
+        if sel.count() != 1:
+            raise RuntimeError(f"行の中の「選択」が1つではありません({sel.count()}個)")
         sel.first.click(timeout=8000)
         page.wait_for_timeout(3000)
         print("[画面] 選択のあと:", ha.headings(page), body_words(page))
         hs.show_images(page)
-        b = ha._body(page)
-        here = {"日付": (f"{d.month:02d}/{d.day:02d}" in b or f"{d.month}/{d.day}(" in b),
-                "時間": start in b, "部屋": ("第1武道場" + face) in b}
-        print("[画面] この申込か:", here)
+        has_cancel = ht._visible(page.locator("input[type=image][alt*='抽選取消'], img[alt*='抽選取消']")) \
+            or ht._visible(page.get_by_text("抽選取消", exact=False))
+        print("[画面] 「抽選取消」ボタン:", "あり" if has_cancel else "見当たらない")
         if mode == "dry":
-            print("[試験] 選択の画面まで進みました。取り消しはしていません。")
+            print("[試験] 選択まで進みました。「抽選取消」は押していません。")
             return
-        if not all(here.values()):
-            raise RuntimeError("選択の画面が、この申込(日付・時間・部屋)と合いません。押さずに止めます")
 
         # ---- ここから本番
-        if not hs._click(page, ["削除", "取消", "取り消し", "申込取消"], timeout=8000, exclude=("内容の確認", "確認と削除", "一覧")):
-            raise RuntimeError("「削除」のボタンが見つかりません")
-        print("[本番] 「削除」を押しました")
+        if not hs._click(page, ["抽選取消"], timeout=8000, exclude=("いいえ",)):
+            raise RuntimeError("「抽選取消」が見つかりません")
+        print("[本番] 「抽選取消」を押しました")
         page.wait_for_timeout(3000)
         print("[画面]", ha.headings(page), body_words(page))
         hs.show_images(page)
         b = ha._body(page)
-        if any(w in b for w in ("よろしいですか", "削除しますか", "取り消しますか", "取消しますか")):
+        if any(w in b for w in ("よろしいですか", "取消しますか", "取り消しますか", "取消確認", "取消内容")):
             if not (f"{d.month:02d}/{d.day:02d}" in b or f"{d.month}/{d.day}(" in b):
                 raise RuntimeError("確認の画面に、この日付が見当たりません。押さずに止めます")
-            if not hs._click(page, ["はい", "削除", "確定", "OK"], timeout=8000, exclude=("いいえ", "戻る", "内容の確認")):
+            others = [x for x in re.findall(r"(\d{2})/(\d{2})\(", b) if (int(x[0]), int(x[1])) != (d.month, d.day)]
+            if others:
+                raise RuntimeError(f"確認の画面に、ほかの日付({len(others)}件)も出ています。押さずに止めます")
+            if not hs._click(page, ["はい", "確定", "取消", "OK"], timeout=8000, exclude=("いいえ", "戻る", "内容の確認", "抽選申込")):
                 raise RuntimeError("確認の画面のボタンが見つかりません")
             print("[本番] 確認の画面で押しました")
             page.wait_for_timeout(3000)
