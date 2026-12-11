@@ -1,0 +1,58 @@
+name: 合気道 平塚 抽選申込の取り消し(1件)
+
+# hiratsuka_cancel.py を手で動かす(2026-12-12 試験)。1回で1件だけ。
+#   dry = 取り消す行を見つけ、画面のボタンを調べるだけ(取り消さない) / run = 取り消す
+# 平塚の予約サイトは 6:00〜23:00 だけ(第4月曜・年末年始は使えない)。
+on:
+  workflow_dispatch:
+    inputs:
+      id:
+        description: ID番号(1=平塚合気会 2=平塚合気道協会 3=相模合気道連盟 4=平塚合気道同好会)
+        default: "4"
+      date:
+        description: 日付(例 2027-02-07)
+        default: "2027-02-07"
+      start:
+        description: 開始時刻(昼=15:00)
+        default: "15:00"
+      face:
+        description: half=1/2面 / full=全面
+        default: "half"
+      mode:
+        description: dry=調べるだけ / run=取り消す
+        default: "dry"
+
+concurrency:
+  group: hiratsuka-flow
+  cancel-in-progress: false
+
+jobs:
+  cancel:
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      PLAYWRIGHT_BROWSERS_PATH: C:\actions-runner\tools\ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/home-setup
+      - name: 予約サイトに入れるか先に確認
+        run: |
+          code=$(curl -s -o /dev/null -m 30 -w "%{http_code}" -A "Mozilla/5.0" https://shisetsu.city.hiratsuka.kanagawa.jp/cultos/reserve/gin_menu || echo 000)
+          echo "予約サイトの応答: $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::平塚の予約サイトに入れませんでした($code)。ログインせずに中止しました。"
+            exit 1
+          fi
+      - name: 実行
+        env:
+          HIRATSUKA_ACCOUNTS: ${{ secrets.HIRATSUKA_ACCOUNTS }}
+          CANCEL_ID: ${{ github.event.inputs.id }}
+          CANCEL_DATE: ${{ github.event.inputs.date }}
+          CANCEL_START: ${{ github.event.inputs.start }}
+          CANCEL_FACE: ${{ github.event.inputs.face }}
+          APPLY_MODE: ${{ github.event.inputs.mode }}
+        run: python hiratsuka_cancel.py
