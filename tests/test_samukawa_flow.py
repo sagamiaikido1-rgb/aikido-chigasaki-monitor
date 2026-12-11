@@ -43,8 +43,19 @@ def test_final_keeps_two_and_goes_to_low_chance_first():
     cur = {d: [1, 2] for d in DAYS}
     rest = {1: 0, 2: 0, 3: 3, 4: 2, 5: 0}   # 予備5件
     adds = sf.final_adds(DAYS, cur, {"2027-02-20": 3}, rest)
-    assert sum(len(v) for v in adds.values()) == 3
-    assert "2027-02-20" in adds
+    # 他団体のいる 2/20 だけに、上限4件まで(2件→4件)。他団体のいない日には足さない
+    assert list(adds) == ["2027-02-20"] and len(adds["2027-02-20"]) == 2
+
+
+def test_final_no_rivals_adds_nothing():
+    cur = {d: [1, 2] for d in DAYS}
+    assert sf.final_adds(DAYS, cur, {}, {1: 2, 2: 2, 3: 4, 4: 4, 5: 4}) == {}
+
+
+def test_competition_capped_at_four():
+    cur = {d: [1, 2] for d in DAYS}
+    adds = sf.competition_adds(DAYS, cur, {"2027-02-13": 5}, {1: 2, 2: 2, 3: 4, 4: 4, 5: 4})
+    assert len(adds["2027-02-13"]) == 2   # 2件＋他団体5でも、4件まで
 
 
 def test_decided_and_missing():
