@@ -154,11 +154,17 @@ def main():
             others = [x for x in re.findall(r"(\d{2})/(\d{2})\(", b) if (int(x[0]), int(x[1])) != (d.month, d.day)]
             if others:
                 raise RuntimeError(f"確認の画面に、ほかの日付({len(others)}件)も出ています。押さずに止めます")
-            if not hs._click(page, ["はい", "確定", "取消", "OK"], timeout=8000, exclude=("いいえ", "戻る", "内容の確認", "抽選申込")):
-                raise RuntimeError("確認の画面のボタンが見つかりません")
-            print("[本番] 確認の画面で押しました")
-            page.wait_for_timeout(3000)
-            print("[画面]", ha.headings(page), body_words(page))
+            # 「抽選申込取消内容の確認」→「抽選申込取消確定」と、2回「はい」を聞かれる(2026-12-12 run で確認)
+            for n in range(1, 4):
+                if not hs._click_exact(page, "はい"):
+                    raise RuntimeError("確認の画面の「はい」が見つかりません")
+                print(f"[本番] 確認の画面で「はい」を押しました({n}回目)")
+                page.wait_for_timeout(3000)
+                print("[画面]", ha.headings(page), body_words(page))
+                b = ha._body(page)
+                if "よろしいですか" not in b or "取消" not in "".join(ha.headings(page)):
+                    break
+            hs.show_images(page)
 
         rows = ht.read_list(page, LIST)
         after = ha.count_slot(rows, d.month, d.day, start, face)
