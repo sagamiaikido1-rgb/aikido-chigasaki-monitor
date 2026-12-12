@@ -8,7 +8,9 @@
      (他団体の数え方は 2026-11-03 に実際の画面で確かめたもの)
        柔剣道場の「抽選(n)」= その時間帯の全部(柔道場・柔剣道場・剣道場への申込)
        柔道場の「抽選(n)」  = 柔道場＋柔剣道場への申込
-       → 日曜朝は柔剣道場の数、それ以外は柔道場の数から、連盟の申込を引いた残りを他団体とする
+       (2026-12-12 体育館に確認: 柔剣道場の申込は柔道場・剣道場の両方の枠に入る)
+       → 連盟が柔剣道場に申し込んでいる枠は柔剣道場の数、それ以外は柔道場の数から、連盟の申込を引いた残りを他団体とする
+         (柔道場だけに申し込む日は、剣道場だけの申込とはぶつからない。12-06〜12-11 は日曜朝をいつも柔剣道場の数にしていた)
   あとどれだけ足せば確率が上がるかは、管理画面がこのデータから計算する。
 
 申込・取消は一切しない。公開リポジトリなので、団体名・ログインID・パスワードは保存しない(ID番号だけ)。
@@ -104,7 +106,8 @@ def build(year, month, cells, closed, current):
                 continue   # 日曜夜は、連盟が申し込んでいる日だけ載せる(朝が×の日の1件)
             if not open_any and not ours:
                 continue
-            n_all = counts.get("柔剣") if kind == "日曜朝" and counts.get("柔剣") is not None else counts.get("柔道")
+            use_kenjo = kind == "日曜朝" and ours_ids["柔剣"] and counts.get("柔剣") is not None
+            n_all = counts.get("柔剣") if use_kenjo else counts.get("柔道")
             others = max((n_all or 0) - ours, 0) if n_all is not None else None
             groups.append({
                 "g": g, "date": d.isoformat(), "kind": kind,

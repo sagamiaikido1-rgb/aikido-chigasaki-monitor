@@ -37,20 +37,20 @@ for g, v in plan.items():
 S = "2027-02-21 0900-1200"
 W = "2027-02-03 1800-2100"
 counts = {g: 6 for g in plan}
-counts[S] = 6                      # 柔道場の画面では他団体0
-counts[S + " 柔剣"] = 8            # 柔剣道場の画面で他団体2(2026-12-06: 日曜朝はこちらで数える)
+counts[S] = 8                      # 柔道場の表で他団体2(柔道場に申し込む日はこちらで数える。2026-12-12)
+counts[S + " 柔剣"] = 9            # 柔剣道場の表は剣道場だけの1件も入る
 counts[W] = 7                      # 他団体1(86%: 足さない)
 rows = {r["g"]: r for r in simple.propose(slots, cur, counts)}
 assert rows[W]["add"] == [] and abs(rows[W]["before"] - 6 / 7) < 1e-3
 assert len(rows[S]["add"]) == 2 and rows[S]["after"] >= 0.80 and rows[S]["others"] == 2   # 80%まで(6→8件)
 assert len(rows[S]["options"]) == 4 and rows[S]["options"][0] == 0.75 and rows[S]["options"][3] == round(9 / 11, 4)
 # 1枠9件まで: 他団体5なら80%には20件要るが、＋3件(合計9件)で止める
-c2 = dict(counts); c2[S + " 柔剣"] = 11
+c2 = dict(counts); c2[S] = 11
 r2 = {r["g"]: r for r in simple.propose(slots, cur, c2)}
 assert len(r2[S]["add"]) == 3 and r2[S]["both"] + len(r2[S]["add"]) == 9
 # 柔剣道場を選ぶと、剣道場だけの団体とも争う
 rk = {r["g"]: r for r in simple.propose(slots, cur, counts, rooms={S: "kenjo"})}
-assert rk[S]["room"] == "kenjo" and rk[S]["ours"] == 0 and rk[S]["others"] == 2
+assert rk[S]["room"] == "kenjo" and rk[S]["ours"] == 0 and rk[S]["others"] == 3
 # 23時: 予備を使い切る(日曜夜以外に配る)
 rf = simple.propose(slots, cur, counts, fill_all=True)
 total = sum(len(v) for v in cur.values()) + sum(len(r["add"]) for r in rf)

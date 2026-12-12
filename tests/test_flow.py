@@ -58,8 +58,8 @@ for g, v in st["plan"].items():
 site["current"] = cur
 S = "2027-02-21 0900-1200"
 site["counts"] = {g: 6 for g in st["plan"]}
-site["counts"][S] = 6
-site["counts"][S + " 柔剣"] = 8          # 日曜朝は柔剣道場の画面の数で数える(他団体2)
+site["counts"][S] = 8                    # 柔道場に申し込む日は柔道場の表の数(他団体2。2026-12-12)
+site["counts"][S + " 柔剣"] = 9          # 剣道場だけの1件は数えない
 n0 = len(sent)
 flow.cmd_check(date(2026, 12, 10))
 assert len(sent) == n0 + 1 and "見込み" in sent[-1][0]
@@ -107,7 +107,7 @@ flow.cmd_auto(date(2026, 12, 15), final=True)          # まだ増えていな�
 st = flow.load_state("2027-02")
 assert st["auto"]["late"][-1]["actions"] == {} and len(sent) == n2
 assert st["decide_others"][S] == 2
-site["counts"][S + " 柔剣"] += 1                       # 2/21 に他団体が1件増えた
+site["counts"][S] += 1; site["counts"][S + " 柔剣"] += 1   # 2/21 に他団体(柔道場)が1件増えた
 flow.cmd_auto(date(2026, 12, 15), final=True)
 acts = flow.load_state("2027-02")["auto"]["late"][-1]["actions"]
 n_add = sum(len(a["add"]) for a in acts.values())
