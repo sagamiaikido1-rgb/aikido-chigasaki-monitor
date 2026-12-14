@@ -489,7 +489,9 @@ def main():
                 adds = final_adds(ok_days, st["current"], st["others"], rest)
                 note = "final"
             else:
-                adds = missing(want, st["current"]) if fixed else {}
+                # 2026-12-14: 締切前の自動追加では、確定の中身に足りない分を申し込み直さない
+                # (手で取り消した申込を、古い確定の中身から申し込み直さないため。足りない分を申し込むのは確定のときだけ)
+                adds = {}
                 cur2 = {d: st["current"][d] + adds.get(d, []) for d in st["days"]}
                 used2 = dict(st["used"])
                 for ids_ in adds.values():
