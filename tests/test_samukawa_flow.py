@@ -91,3 +91,11 @@ def test_plan_adds_only_for_rivals():
     assert sf.plan_adds([1, 2, 3, 4, 5], DAYS, plan, cur, {}, {1: 1, 2: 1}) == {}
     got = sf.plan_adds([1, 2, 3, 4, 5], DAYS, plan, cur, {"2027-02-20": 1}, {1: 1, 2: 1})
     assert list(got) == ["2027-02-20"] and len(got["2027-02-20"]) == 1
+
+
+def test_others_counts_floor_and_tatami():
+    # 2026-12-14: 武道場床+畳の申込も畳とぶつかるので他団体に数える(床だけは数えない)
+    from samukawa_flow import others_of
+    assert others_of({"all": 3, "paren": 0, "both": 1}, 2) == 2
+    assert others_of({"all": 2, "paren": 0}, 2) == 0
+    assert others_of({"all": 2, "paren": 1, "both": 1}, 2) == 1   # かっこと床+畳は二重に数えない

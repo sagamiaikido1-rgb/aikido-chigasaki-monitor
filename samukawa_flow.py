@@ -266,8 +266,12 @@ def read_state(browser, accounts, year, month):
                 for d in days:
                     res, cn = sa.read_day(page, date.fromisoformat(d), START)
                     n_all, paren = cn.get(sa.ROOM, {}).get(START, (0, 0))
-                    counts[d] = {"all": n_all, "paren": paren}
-                    print(f"[件数] {md(d)} 武道場畳 昼 {n_all}件" + (f"(他面{paren})" if paren else ""))
+                    # 「武道場床+畳」の申込も畳を使うのでぶつかる。寒川は部屋ごとに別々に表示される(畳の件数には入らない。2026-12-14 確認)
+                    both = cn.get("武道場床+畳", {}).get(START, (0, 0))[0]
+                    floor = cn.get("武道場床", {}).get(START, (0, 0))[0]
+                    counts[d] = {"all": n_all, "paren": paren, "both": both}
+                    print(f"[件数] {md(d)} 昼 武道場畳 {n_all}件" + (f"(かっこ{paren})" if paren else "")
+                          + f" / 武道場床+畳 {both}件 / 武道場床 {floor}件(床だけはぶつからない)")
         except sk.LoginFailed:
             failed.append(i)
             print(f"[エラー] ID{i} でログインできませんでした(再試行はしません)")
@@ -276,10 +280,16 @@ def read_state(browser, accounts, year, month):
             print(f"[エラー] ID{i} の読み取りに失敗しました({type(e).__name__}: {str(e)[:80]})")
         finally:
             ctx.close()
-    others = {d: max(counts.get(d, {}).get("all", 0) - len(current[d]), 0) + counts.get(d, {}).get("paren", 0)
-              for d in days}
+    others = {d: others_of(counts.get(d, {}), len(current[d])) for d in days}
     return {"days": days, "current": current, "used": used, "names": names, "counts": counts,
             "others": others, "failed": failed}
+
+
+def others_of(c, ours):
+    """他団体の数 = (武道場畳の件数 − 連盟の申込) ＋ 武道場床+畳の件数。
+    床+畳の申込も畳を使うのでぶつかる(2026-12-14 確認。それまでは床+畳を数えていなかった)。
+    畳のセルのかっこの数が床+畳の申込を指す場合に二重に数えないよう、かっこと床+畳の大きいほうを足す。"""
+    return max(c.get("all", 0) - ours, 0) + max(c.get("paren", 0), c.get("both", 0))
 
 
 def apply_all(browser, accounts, adds, mode):
