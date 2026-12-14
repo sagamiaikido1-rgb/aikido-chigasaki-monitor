@@ -9,7 +9,8 @@
   - 期間中は毎日件数を読み、ほかの団体の申込が入った日には「足す案」(他団体の数だけ予備から)を
     管理画面とメールで代表に示す。代表が○を付けて確定すれば申し込む(2026-12-07 決定。それまでの「毎日23:30に自動で足す」から変更)
   - 代表が決めるのは14日18時まで。決めなかった分と、そのあとに入った他団体の分は自動で足す:
-    14日23:00に、予備を2件だけ残して、他団体が入っている日にだけ見込みの低い日から順に配る(2件＋他団体の数まで)。
+    14日23:00に、予備を2件だけ残して、他団体が入っている日にだけ見込みの低い日から順に配る(4件まで)。
+    目標: 他団体がいない土曜は2件、他団体がいる土曜は4件(2026-12-14 決定。前は「2件＋他団体の数」)。
   - 1つの土曜に入れるのは4件まで(5団体のうち4件。件数を積み上げすぎないため。2026-12-12 決定)。他団体がいない日は2件のまま
     そのあと23:30と23:45にもう一度読み、新しく入った他団体の数だけ足す(締切は23:59)
   - 代表は管理画面「🗳 抽選申込」の寒川で、土曜ごとに○×を付けて確定する
@@ -142,12 +143,18 @@ def _take(day, current, rest, n):
     return out
 
 
+def goal_of(others_n):
+    """その土曜の目標の件数。他団体がいなければ2件、いれば4件(上限)。
+    2026-12-14 決定(前は「2件＋他団体の数」)。予備が十分あり、競合のある日に厚くするほうが当たりやすいため。"""
+    return MAX_PER_DAY if others_n > 0 else BASE_PER_DAY
+
+
 def competition_adds(days_ok, current, others, rest):
-    """他団体の数だけ足す: その日の目標は 基本2件 ＋ 他団体の数。"""
+    """他団体が入った日を、目標(goal_of)まで足す。"""
     rest = dict(rest)
     adds = {}
     for d in days_ok:
-        need = min(BASE_PER_DAY + others.get(d, 0), MAX_PER_DAY) - len(current.get(d, []))
+        need = goal_of(others.get(d, 0)) - len(current.get(d, []))
         if need > 0:
             got = _take(d, current, rest, need)
             if got:
@@ -157,11 +164,11 @@ def competition_adds(days_ok, current, others, rest):
 
 def final_adds(days_ok, current, others, rest, keep=KEEP_FINAL):
     """14日23:00: 予備を keep 件だけ残し、他団体が入っている日にだけ、見込みの低い日から1件ずつ配る。
-    その日の目標(2件＋他団体の数)と上限(MAX_PER_DAY)を超えて足さない。他団体がいない日には足さない(2026-12-12 決定)。"""
+    その日の目標(goal_of: 他団体がいれば4件)を超えて足さない。他団体がいない日には足さない(2026-12-12 決定)。"""
     rest = dict(rest)
     cur = {d: list(current.get(d, [])) for d in days_ok}
     adds = {}
-    goal = {d: min(BASE_PER_DAY + others.get(d, 0), MAX_PER_DAY) for d in days_ok}
+    goal = {d: goal_of(others.get(d, 0)) for d in days_ok}
     while sum(rest.values()) > keep:
         order = sorted((d for d in days_ok if others.get(d, 0) > 0 and len(cur[d]) < goal[d]),
                        key=lambda d: (chance(len(cur[d]), others.get(d, 0)), len(cur[d]), d))

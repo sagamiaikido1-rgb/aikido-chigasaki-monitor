@@ -90,7 +90,7 @@ def test_plan_adds_only_for_rivals():
     cur = {"2027-02-06": [1, 2]}
     assert sf.plan_adds([1, 2, 3, 4, 5], DAYS, plan, cur, {}, {1: 1, 2: 1}) == {}
     got = sf.plan_adds([1, 2, 3, 4, 5], DAYS, plan, cur, {"2027-02-20": 1}, {1: 1, 2: 1})
-    assert list(got) == ["2027-02-20"] and len(got["2027-02-20"]) == 1
+    assert list(got) == ["2027-02-20"] and len(got["2027-02-20"]) == 2   # 他団体がいれば4件まで(2026-12-14)
 
 
 def test_others_counts_floor_and_tatami():
