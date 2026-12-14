@@ -3,7 +3,7 @@
  "stage": "review",
  "year": 2027,
  "month": 2,
- "checked_at": "2026-12-11 20:46",
+ "checked_at": "2026-12-14 21:12",
  "groups": [
   {
    "g": "2027-02-03 1800-2100",
@@ -381,7 +381,7 @@
     17
    ],
    "judo_others": 1,
-   "kendo_only": 2,
+   "kendo_only": 3,
    "now": {
     "secure": 0.8571,
     "kenjo": 0.0
@@ -391,8 +391,8 @@
     "kenjo": 0.0
    },
    "kenjo": {
-    "secure": 0.8831,
-    "kenjo": 0.1818
+    "secure": 0.881,
+    "kenjo": 0.1667
    }
   }
  ],
@@ -470,7 +470,7 @@
    "to": "2027-02-24 1800-2100"
   }
  ],
- "notified": true,
+ "notified": false,
  "notified_others": {
   "2027-02-03 1800-2100": 0,
   "2027-02-07 0900-1200": 0,
