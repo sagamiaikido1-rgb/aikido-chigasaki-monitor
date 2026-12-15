@@ -2,7 +2,7 @@
 """
 合気道:抽選分析(読み取りのみ)。管理画面「📊 抽選分析」タブが読むデータを作る。
 
-  1. 抽選申込画面(総合体育館 柔道場・柔剣道場の月の表)から、枠ごとの「抽選(n)」を読む
+  1. 抽選申込画面(総合体育館 柔道場・柔剣道場・剣道場の月の表)から、枠ごとの「抽選(n)」を読む
   2. 全IDの「抽選申込一覧」から、連盟の今の申込(抽選待ち)を読む
   3. 稽古枠(日付＋時間帯)ごとに、連盟・他団体・当選確率を出して plan/analysis_latest.json に保存する
      (他団体の数え方は 2026-11-03 に実際の画面で確かめたもの)
@@ -88,7 +88,7 @@ def build(year, month, cells, closed, current):
     while d.month == month:
         cands = []
         if d.weekday() == 6:
-            cands = [("日曜朝", MORNING, ("柔道", "柔剣")), ("日曜夜", EVENING, ("柔道",))]
+            cands = [("日曜朝", MORNING, ("柔道", "柔剣")), ("日曜夜", EVENING, ("柔道",))]   # 最後は、載せるかを決める部屋
         elif d.weekday() == 2:
             cands = [("水曜夜", EVENING, ("柔道",))]
         for kind, (st, en), rooms in cands:
@@ -96,7 +96,11 @@ def build(year, month, cells, closed, current):
             ours_ids = {room: sorted(current.get(g + (" 柔剣" if room == "柔剣" else ""), [])) for room in ("柔道", "柔剣")}
             ours = sum(len(v) for v in ours_ids.values())
             marks, counts = {}, {}
-            for room in rooms:
+            # 3つの表の数を全部残す(管理画面で柔道場・剣道場・柔剣道場それぞれの単体の数を出すため。2026-12-15)
+            #   柔剣道場単体 = 柔道場の表 + 剣道場の表 - 柔剣道場の表
+            for room in ("柔道", "柔剣", "剣道"):
+                if room not in cells:
+                    continue   # 読めなかった表は載せない
                 if d in closed:
                     marks[room], counts[room] = "休館", None
                 else:
@@ -144,7 +148,8 @@ def main():
         browser = p.chromium.launch()
         _i, uid, pw = accounts[0]
         html = {"柔道": plan.read_lottery_page(browser, uid, pw, year, month, "柔道場"),
-                "柔剣": plan.read_lottery_page(browser, uid, pw, year, month, "柔剣道場")}
+                "柔剣": plan.read_lottery_page(browser, uid, pw, year, month, "柔剣道場"),
+                "剣道": plan.read_lottery_page(browser, uid, pw, year, month, "剣道場")}   # 単体の内訳用。読めなくても続ける
         for (i, uid, pw) in accounts:
             if i > 1:
                 time.sleep(3)
@@ -178,7 +183,7 @@ def main():
 
     for x in groups:
         c = x["counts"]
-        print(f"[枠] {x['g']} {x['kind']} 抽選(柔道{c.get('柔道')}/柔剣{c.get('柔剣', '-')}) "
+        print(f"[枠] {x['g']} {x['kind']} 抽選(柔道{c.get('柔道')}/柔剣{c.get('柔剣', '-')}/剣道{c.get('剣道', '-')}) "
               f"連盟{x['ours']} 他団体{x['others']} 確率{x['rate']}")
     data = {
         "version": 1, "year": year, "month": month, "cap": CAP,
@@ -190,6 +195,7 @@ def main():
         "closed": sorted(d.isoformat() for d in closed),
         "failed_ids": sorted(failed),
         "read_kendo": html["柔剣"] is not None,
+        "read_kendo_only": html["剣道"] is not None,
     }
     os.makedirs("plan/analysis", exist_ok=True)
     for name in ("plan/analysis_latest.json", f"plan/analysis/{year}-{month:02d}_{now:%Y%m%d-%H%M}.json"):
