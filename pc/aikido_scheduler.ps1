@@ -49,6 +49,7 @@ $Jobs = @(
   @{ Name='寒川 予備を配る(14日23時)'; Wf='samukawa_flow.yml'; Days=@(14);   Times=@('23:00'); CatchUp=0.4; Inputs=@{ flow='auto'; step='final' } }
   @{ Name='寒川 最後の追加(14日)';     Wf='samukawa_flow.yml'; Days=@(14);   Times=@('23:30','23:45'); CatchUp=0.2; Inputs=@{ flow='auto'; step='last' } }
   @{ Name='落選枠の空きチェック';        Wf='lottery.yml';   Days=@();          Times=@('21:15'); CatchUp=6;     Inputs=@{} }
+  @{ Name='茅ヶ崎 支払い状況(毎日)';    Wf='payment.yml';   Days=@();          Times=@('08:50'); CatchUp=10;    Inputs=@{} }
 )
 
 function Write-Log($msg) {
