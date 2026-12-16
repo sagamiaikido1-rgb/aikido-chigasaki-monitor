@@ -1,0 +1,51 @@
+name: 合気道 茅ヶ崎の支払い状況
+
+# 全IDの「予約申込一覧」を読み、支払い済み/未払いを管理画面の「💰 支払い」タブに出す(読むだけ。支払いの操作はしない)。
+# 毎日の実行は、自宅パソコンの「AikidoScheduler」(pc/aikido_scheduler.ps1)が頼む。
+on:
+  workflow_dispatch:
+    inputs:
+      send_mail:
+        description: 1=期限が近い未払いがあればメールで知らせる 0=送らない
+        default: "1"
+
+concurrency:
+  group: payment-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  payment:
+    runs-on: [self-hosted, Windows]   # 自宅のWindowsパソコンで動かす(予約サイトがGitHubからのアクセスを拒否するため 2026-11)
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      PYTHONUTF8: "1"
+      PLAYWRIGHT_BROWSERS_PATH: C:\actions-runner\tools\ms-playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/home-setup
+      - name: 予約サイトに入れるか先に確認(入れなければ、ここで止める)
+        run: |
+          code=$(curl -s -L -o /dev/null -m 30 -w "%{http_code}" -A "Mozilla/5.0" https://k7.p-kashikan.jp/chigasaki-city/ || echo 000)
+          echo "予約サイトの応答: $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::予約サイトに入れませんでした($code)。ログインせずに中止しました。"
+            exit 1
+          fi
+      - name: 支払い状況を読む
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
+          AIKIDO_ID_1: ${{ secrets.AIKIDO_ID_1 }}
+          AIKIDO_PASS_1: ${{ secrets.AIKIDO_PASS_1 }}
+          AIKIDO_ACCOUNTS: ${{ secrets.AIKIDO_ACCOUNTS }}
+          FIREBASE_EMAIL: ${{ secrets.FIREBASE_EMAIL }}
+          FIREBASE_PASSWORD: ${{ secrets.FIREBASE_PASSWORD }}
+          SEND_MAIL: ${{ github.event.inputs.send_mail || '1' }}
+        run: python payment.py
