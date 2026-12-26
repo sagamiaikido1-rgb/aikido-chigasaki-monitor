@@ -50,6 +50,15 @@ def key_of(g, room):
     return g + ROOM_KEY[room]
 
 
+def target_key(g, v, i):
+    """決定 v のとき、ID i がその日に入る枠。2026-12-27 追加: 日曜朝は柔道場と柔剣道場に分けて申し込める。
+    room が "kenjo" なら全件が柔剣道場。"judo" なら柔道場で、v["kenjo"] にあるIDだけ柔剣道場。"""
+    room = v.get("room") or "judo"
+    if room == "judo" and int(i) in {int(x) for x in v.get("kenjo") or []}:
+        room = "kenjo"
+    return key_of(g, room)
+
+
 def initial_plan(slots, ids, existing=None, order=None, cap=CAP):
     """1日の案。各枠に n 件、登録の新しいIDから(1日1件・1ID上限 cap)。
     existing: いまの申込 {ID: set(枠)}。その日にもう入っているIDは数に入れ、足りない分だけ足す。
@@ -120,8 +129,11 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
         k = key_of(s["g"], room)
         ours = sum(1 for v in cur.values() if k in v)
         both = sum(1 for v in cur.values() if s["g"] in v or s["g"] + " 柔剣" in v)
+        n_kenjo = sum(1 for v in cur.values() if s["g"] + " 柔剣" in v)
+        if room == "judo":      # 柔剣道場に当選しても柔道場を使えるので、分けて申し込んだ日は合計で見込みを出す
+            ours = both
         o = others_for(s["g"], room, counts, both)
-        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o, "both": both,
+        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o, "both": both, "kenjo": n_kenjo,
                      "before": round(win(ours, o), 4), "add": []})
     while True:
         cand = []
@@ -152,7 +164,8 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
 
 def days_to_actions(days, current):
     """管理画面の決定 → 登録で行う追加・取消。
-    days: {稽古枠: {"ok": bool, "room": "judo"/"kenjo", "ids": [ID]}}(ids = その日その部屋に入れたいID)
+    days: {稽古枠: {"ok": bool, "room": "judo"/"kenjo", "ids": [ID], "kenjo": [ID]}}
+      (ids = その日に入れたいID。kenjo = そのうち柔剣道場に入れるID。room が "kenjo" なら全件が柔剣道場)
     ok=False の日は何もしない(今ある申込も取り消さない)。
     部屋を切り替えた日は、ids のIDがもう一方の部屋に入っていれば、それを取り消して申し込み直す(取消はこのときだけ。
     ids に無い申込(手で入れた分など)には触れない)。
@@ -161,11 +174,10 @@ def days_to_actions(days, current):
     for g, v in (days or {}).items():
         if not v or not v.get("ok"):
             continue
-        room = v.get("room") or "judo"
-        k = key_of(g, room)
-        other = key_of(g, "kenjo" if room == "judo" else "judo")
         for i in v.get("ids") or []:
             i = int(i)
+            k = target_key(g, v, i)
+            other = g if k.endswith("柔剣") else key_of(g, "kenjo")
             have = current.get(i, set())
             if k not in have:
                 if other in have:

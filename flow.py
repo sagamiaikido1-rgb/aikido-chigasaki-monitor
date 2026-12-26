@@ -113,6 +113,13 @@ def day_label(g):
     return f"{d.month}/{d.day}({'月火水木金土日'[d.weekday()]}){'朝' if g[11:13] == '09' else '夜'}"
 
 
+def room_text(room, n_kenjo=0):
+    """日付のうしろに付ける部屋の説明(全件が柔剣道場 / うち○件が柔剣道場)。"""
+    if room == "kenjo":
+        return "・柔剣道場"
+    return f"(うち柔剣道場{n_kenjo}件)" if n_kenjo else ""
+
+
 def ids_text(ids):
     if not ids:
         return ""
@@ -157,7 +164,8 @@ def cmd_plan(today):
               "・管理画面の「🗳 抽選申込」で、日ごとに○×(日曜朝は柔／柔剣も)を付けて「確定する」を押してください。",
               "  確定した分を30分ほどで申し込みます。15日21時までに確定がない分は、自動で申し込みます。", ""]
     for s in slots:
-        lines.append(f"  {day_label(s['g'])}{'・柔剣道場' if s['room'] == 'kenjo' else ''}: {len(proposal[s['g']])}件{ids_text(proposal[s['g']])}")
+        v = days.get(s["g"]) or {}
+        lines.append(f"  {day_label(s['g'])}{room_text(v.get('room') or s['room'], len(v.get('kenjo') or []))}: {len(proposal[s['g']])}件{ids_text(proposal[s['g']])}")
     if skipped:
         lines.append("・外した枠: " + "、".join(f"{d.month}/{d.day} {k}({w})" for d, k, w in skipped))
     if short:
@@ -212,7 +220,7 @@ def cmd_check(today):
         return
     lines = [f"{y}年{m}月分 当選の見込みが80%を切った日があります({today.month}/{today.day} {now_text()[11:]}時点)。", ""]
     for r in low:
-        lines.append(f"  {day_label(r['g'])}{'・柔剣道場' if r['room'] == 'kenjo' else ''}: 連盟{r['ours']}・他団体{r['others']} "
+        lines.append(f"  {day_label(r['g'])}{room_text(r['room'], r.get('kenjo', 0))}: 連盟{r['ours']}・他団体{r['others']} "
                      f"→ 見込み{r['before']:.0%}。提案: ＋{len(r['add'])}件で{r['after']:.0%}(1枠9件まで)")
     if today.day < 15:   # 2026-12-06 決定: 2〜14日は見るだけ。足す分は15日にまとめて判断する
         lines += ["", "今は見るだけで大丈夫です。確定の操作はいりません。",
@@ -234,7 +242,7 @@ def send_decide(st, rows, today):
         if len(opts) <= 1 and not r["others"]:
             continue
         line = "  ".join(f"＋{n}:{p:.0%}" for n, p in enumerate(opts))
-        lines.append(f"  {day_label(r['g'])}{'・柔剣道場' if r['room'] == 'kenjo' else ''}: 連盟{r['both']}・他団体{r['others']}"
+        lines.append(f"  {day_label(r['g'])}{room_text(r['room'], r.get('kenjo', 0))}: 連盟{r['both']}・他団体{r['others']}"
                      f"(提案 ＋{len(r['add'])}件)")
         lines.append(f"      {line}" if len(opts) > 1 else f"      上限の{simple.SLOT_MAX}件に達しています(見込み{opts[0]:.0%})")
     lines += ["", "他団体がいない日・見込みが十分な日は載せていません。"]
@@ -331,9 +339,14 @@ def cmd_auto(today, final):
             v = days.get(g)
             ids = [int(x) for x in (v.get("ids") if v else st["plan"].get(g, []))]
             room = rooms.get(g, s["room"])
-            want[g] = {"ok": True, "room": room, "ids": ids}
+            # 柔剣道場に分けたID。決定のない日は、いま柔剣道場に入っている申込をそのまま残す
+            kenjo = ([int(x) for x in v.get("kenjo") or []] if v
+                     else [i for i in ids if g + " 柔剣" in current.get(i, ())])
+            want[g] = {"ok": True, "room": room, "ids": ids, "kenjo": kenjo}
             for i in ids:
-                sim.setdefault(i, set()).add(simple.key_of(g, room))
+                mine = sim.setdefault(i, set())
+                mine -= {g, g + " 柔剣"}
+                mine.add(simple.target_key(g, want[g], i))
         if not final15:
             for r in simple.propose(slots, sim, counts, rooms=rooms):
                 want[r["g"]]["ids"] = want[r["g"]]["ids"] + r["add"]
