@@ -66,6 +66,11 @@ def read_site(ym, accounts):
         browser = p.chromium.launch()
         _i, uid, pw = accounts[0]
         rooms = plan.read_rooms(browser, uid, pw, y, m)
+        try:      # 剣道場の表(居合団体の柔剣道場の申込が入ったかを見るため)。読めなくても続ける
+            kendo = plan.read_lottery_page(browser, uid, pw, y, m, "剣道場")
+        except Exception as e:
+            kendo = None
+            print(f"[注意] 剣道場の表を読めませんでした({type(e).__name__})")
         current, failed, names = rg.read_current(browser, accounts, y, m)
         browser.close()
     if rooms["柔道"] is None:
@@ -75,6 +80,11 @@ def read_site(ym, accounts):
         print(line)
     counts = {f"{d.isoformat()} {st}-{en}" + (" 柔剣" if room == "柔剣" else ""): n
               for (d, st, en, room), n in counts4.items()}
+    if kendo:
+        for (d, st, en), (_mark, n) in plan.parse_cells(kendo).items():
+            g = f"{d.isoformat()} {st}-{en}"
+            if n is not None and g + " 柔剣" in counts:
+                counts[g + " 剣道"] = n
     return avail, counts, {i: set(v) for i, v in current.items()}, failed, names
 
 
@@ -118,6 +128,10 @@ def room_text(room, n_kenjo=0):
     if room == "kenjo":
         return "・柔剣道場"
     return f"(うち柔剣道場{n_kenjo}件)" if n_kenjo else ""
+
+
+def iai_text(r):
+    return f"・居合{r['iai']}" if r.get("iai") else ""
 
 
 def ids_text(ids):
@@ -220,7 +234,7 @@ def cmd_check(today):
         return
     lines = [f"{y}年{m}月分 当選の見込みが80%を切った日があります({today.month}/{today.day} {now_text()[11:]}時点)。", ""]
     for r in low:
-        lines.append(f"  {day_label(r['g'])}{room_text(r['room'], r.get('kenjo', 0))}: 連盟{r['ours']}・他団体{r['others']} "
+        lines.append(f"  {day_label(r['g'])}{room_text(r['room'], r.get('kenjo', 0))}: 連盟{r['ours']}{iai_text(r)}・他団体{r['others']} "
                      f"→ 見込み{r['before']:.0%}。提案: ＋{len(r['add'])}件で{r['after']:.0%}(1枠9件まで)")
     if today.day < 15:   # 2026-12-06 決定: 2〜14日は見るだけ。足す分は15日にまとめて判断する
         lines += ["", "今は見るだけで大丈夫です。確定の操作はいりません。",
@@ -242,7 +256,7 @@ def send_decide(st, rows, today):
         if len(opts) <= 1 and not r["others"]:
             continue
         line = "  ".join(f"＋{n}:{p:.0%}" for n, p in enumerate(opts))
-        lines.append(f"  {day_label(r['g'])}{room_text(r['room'], r.get('kenjo', 0))}: 連盟{r['both']}・他団体{r['others']}"
+        lines.append(f"  {day_label(r['g'])}{room_text(r['room'], r.get('kenjo', 0))}: 連盟{r['both']}{iai_text(r)}・他団体{r['others']}"
                      f"(提案 ＋{len(r['add'])}件)")
         lines.append(f"      {line}" if len(opts) > 1 else f"      上限の{simple.SLOT_MAX}件に達しています(見込み{opts[0]:.0%})")
     lines += ["", "他団体がいない日・見込みが十分な日は載せていません。"]
@@ -348,7 +362,7 @@ def cmd_auto(today, final):
                 mine -= {g, g + " 柔剣"}
                 mine.add(simple.target_key(g, want[g], i))
         if not final15:
-            for r in simple.propose(slots, sim, counts, rooms=rooms):
+            for r in simple.propose(slots, sim, counts, rooms=rooms, applied=current):
                 want[r["g"]]["ids"] = want[r["g"]]["ids"] + r["add"]
         by = "代表の決定(15日)" if final15 else "21時の自動"
     if final and not want:

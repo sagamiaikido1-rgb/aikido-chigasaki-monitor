@@ -20,6 +20,8 @@ START = 6          # 1日の案の1枠の件数
 TARGET = 0.80      # 目標の当選の見込み(2026-12-09: 85% → 80%。届かなくてもよい目安)
 SLOT_MAX = 9       # 1つの稽古枠に入れる連盟の申込の上限(柔道場＋柔剣道場の合計。2026-12-09 決定)
 CAP = alloc.CAP    # 1IDの上限(総合体育館で4件)
+IAI = 1            # 日曜朝に柔剣道場へ申し込む、協力している居合団体の件数(2026-12-27 決定。3月分から)
+IAI_FROM = "2027-03"
 ROOM_KEY = {"judo": "", "kenjo": " 柔剣"}
 
 
@@ -103,6 +105,24 @@ def others_for(g, room, counts, ours):
     return max(n - ours, 0)
 
 
+def iai_split(s, room, counts, others, n_kenjo):
+    """居合団体の1件は、当選すれば連盟も柔道場を使えるので味方に数える(日曜朝だけ)。
+    柔剣道場だけの他団体 = 柔道場の表 + 剣道場の表 - 柔剣道場の表 - 連盟の柔剣道場。1件以上あれば居合の分が入っているとみて
+    他団体から外す。0件・不明のときは予定の1件として味方に足すだけ(他団体は減らさない)。
+    → (居合の件数, 居合を除いた他団体, 市の表に出ているか)"""
+    g = s["g"]
+    if not IAI or s.get("kind") != "日曜朝" or g[:7] < IAI_FROM:
+        return 0, others, False
+    j, a, k = counts.get(g), counts.get(g + " 柔剣"), counts.get(g + " 剣道")
+    seen = None not in (j, a, k) and j + k - a - n_kenjo >= IAI and others >= IAI
+    return IAI, others - IAI if seen else others, seen
+
+
+def win_iai(ours, others, iai):
+    """居合を味方に数えた見込み。連盟の申込がない日は数えない。"""
+    return win(ours + iai, others) if ours else win(ours, others)
+
+
 def need_for(others, target=TARGET):
     """見込みを target 以上にするのに要る連盟の件数。"""
     if others <= 0:
@@ -115,12 +135,14 @@ def _free_ids(g, current, order, cap):
     return [i for i in order if len(current.get(i, ())) < cap and not any(k[:10] == d for k in current.get(i, ()))]
 
 
-def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARGET, fill_all=False, slot_max=SLOT_MAX):
+def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARGET, fill_all=False, slot_max=SLOT_MAX, applied=None):
     """見込みが target を下回った枠に、戻るまで足す案(予備が足りなければ見込みの低い枠から)。
     fill_all=True(15日23時): 目標に届いた後も、予備がなくなるまで見込みの低い枠に1件ずつ足す。
     current: {ID: set(枠)}、rooms: {稽古枠: "judo"/"kenjo"}(代表の選択。なければ枠の既定)
     → [{"g", "room", "ours", "others", "before", "add": [ID], "after"}](足す枠だけでなく全部の枠)"""
+    # applied: 市のサイトに実際に入っている申込(current にこれから申し込む分を足して渡すとき)。他団体の数はこちらで数える
     rooms = rooms or {}
+    applied = current if applied is None else applied
     order = order or id_order(ids=list(current))
     cur = {i: set(v) for i, v in current.items()}
     rows = []
@@ -132,15 +154,17 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
         n_kenjo = sum(1 for v in cur.values() if s["g"] + " 柔剣" in v)
         if room == "judo":      # 柔剣道場に当選しても柔道場を使えるので、分けて申し込んだ日は合計で見込みを出す
             ours = both
-        o = others_for(s["g"], room, counts, both)
-        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o, "both": both, "kenjo": n_kenjo,
-                     "before": round(win(ours, o), 4), "add": []})
+        on_site = [v for v in applied.values() if s["g"] in v or s["g"] + " 柔剣" in v]
+        o = others_for(s["g"], room, counts, len(on_site))
+        iai, o, seen = iai_split(s, room, counts, o, sum(1 for v in on_site if s["g"] + " 柔剣" in v))
+        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o, "both": both, "kenjo": n_kenjo, "iai": iai, "iai_seen": seen,
+                     "before": round(win_iai(ours, o, iai), 4), "add": []})
     while True:
         cand = []
         for r in rows:
             n = r["ours"] + len(r["add"])
-            p = win(n, r["others"])
-            want = need_for(r["others"], target) > n
+            p = win_iai(n, r["others"], r["iai"])
+            want = need_for(r["others"], target) - r["iai"] > n
             if not (want or (fill_all and r["kind"] != "日曜夜")):
                 continue
             if r["both"] + len(r["add"]) >= slot_max:   # 1枠の上限(9件)を超えて足さない
@@ -156,9 +180,9 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
         cur[i].add(key_of(r["g"], r["room"]))
         r["add"].append(i)
     for r in rows:
-        r["after"] = round(win(r["ours"] + len(r["add"]), r["others"]), 4)
+        r["after"] = round(win_iai(r["ours"] + len(r["add"]), r["others"], r["iai"]), 4)
         # 上限までの選択肢(＋0〜): 足す件数ごとの見込み。15日に代表が選ぶ
-        r["options"] = [round(win(r["ours"] + n, r["others"]), 4) for n in range(max(slot_max - r["both"], 0) + 1)]
+        r["options"] = [round(win_iai(r["ours"] + n, r["others"], r["iai"]), 4) for n in range(max(slot_max - r["both"], 0) + 1)]
     return rows
 
 
