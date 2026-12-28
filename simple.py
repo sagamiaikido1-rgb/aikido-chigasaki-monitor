@@ -20,8 +20,6 @@ START = 6          # 1日の案の1枠の件数
 TARGET = 0.80      # 目標の当選の見込み(2026-12-09: 85% → 80%。届かなくてもよい目安)
 SLOT_MAX = 9       # 1つの稽古枠に入れる連盟の申込の上限(柔道場＋柔剣道場の合計。2026-12-09 決定)
 CAP = alloc.CAP    # 1IDの上限(総合体育館で4件)
-IAI = 1            # 日曜朝に柔剣道場へ申し込む、協力している居合団体の件数(2026-12-27 決定。3月分から)
-IAI_FROM = "2027-03"
 ROOM_KEY = {"judo": "", "kenjo": " 柔剣"}
 
 
@@ -105,17 +103,25 @@ def others_for(g, room, counts, ours):
     return max(n - ours, 0)
 
 
-def iai_split(s, room, counts, others, n_kenjo):
-    """居合団体の1件は、当選すれば連盟も柔道場を使えるので味方に数える(日曜朝だけ)。
+def iai_split(s, counts, others, n_kenjo, n):
+    """居合団体が柔剣道場に申し込む件数 n(0か1。管理画面で日曜ごとに入力。2026-12-28 決定)を味方に数える。
+    居合が当選しても連盟は柔道場を使えるため。
     柔剣道場だけの他団体 = 柔道場の表 + 剣道場の表 - 柔剣道場の表 - 連盟の柔剣道場。1件以上あれば居合の分が入っているとみて
     他団体から外す。0件・不明のときは予定の1件として味方に足すだけ(他団体は減らさない)。
-    → (居合の件数, 居合を除いた他団体, 市の表に出ているか)"""
+    → (居合の件数, 居合を除いた他団体, 市の表に出ているか, 市の表に柔剣道場だけの他団体がいるか)"""
     g = s["g"]
-    if not IAI or s.get("kind") != "日曜朝" or g[:7] < IAI_FROM:
-        return 0, others, False
     j, a, k = counts.get(g), counts.get(g + " 柔剣"), counts.get(g + " 剣道")
-    seen = None not in (j, a, k) and j + k - a - n_kenjo >= IAI and others >= IAI
-    return IAI, others - IAI if seen else others, seen
+    table = s.get("kind") == "日曜朝" and None not in (j, a, k) and j + k - a - n_kenjo >= 1 and others >= 1
+    if not n or s.get("kind") != "日曜朝":
+        return 0, others, False, table
+    return 1, others - 1 if table else others, table, table
+
+
+def others_up(r, base):
+    """前に見たとき(base = [他団体の数, 柔剣道場だけの他団体がいたか])より、居合を除いた他団体が増えたか。
+    居合が後から申し込んだ1件は、増えた数に入れない。"""
+    late_iai = 1 if r["iai"] and r["iai_table"] and not base[1] else 0
+    return r["raw"] - late_iai > base[0]
 
 
 def win_iai(ours, others, iai):
@@ -135,12 +141,13 @@ def _free_ids(g, current, order, cap):
     return [i for i in order if len(current.get(i, ())) < cap and not any(k[:10] == d for k in current.get(i, ()))]
 
 
-def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARGET, fill_all=False, slot_max=SLOT_MAX, applied=None):
+def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARGET, fill_all=False, slot_max=SLOT_MAX, applied=None, iai=None):
     """見込みが target を下回った枠に、戻るまで足す案(予備が足りなければ見込みの低い枠から)。
     fill_all=True(15日23時): 目標に届いた後も、予備がなくなるまで見込みの低い枠に1件ずつ足す。
     current: {ID: set(枠)}、rooms: {稽古枠: "judo"/"kenjo"}(代表の選択。なければ枠の既定)
     → [{"g", "room", "ours", "others", "before", "add": [ID], "after"}](足す枠だけでなく全部の枠)"""
     # applied: 市のサイトに実際に入っている申込(current にこれから申し込む分を足して渡すとき)。他団体の数はこちらで数える
+    # iai: {稽古枠: 0か1} 居合団体が柔剣道場に申し込む件数(管理画面の入力。なければ0)
     rooms = rooms or {}
     applied = current if applied is None else applied
     order = order or id_order(ids=list(current))
@@ -156,9 +163,11 @@ def propose(slots, current, counts, rooms=None, order=None, cap=CAP, target=TARG
             ours = both
         on_site = [v for v in applied.values() if s["g"] in v or s["g"] + " 柔剣" in v]
         o = others_for(s["g"], room, counts, len(on_site))
-        iai, o, seen = iai_split(s, room, counts, o, sum(1 for v in on_site if s["g"] + " 柔剣" in v))
-        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o, "both": both, "kenjo": n_kenjo, "iai": iai, "iai_seen": seen,
-                     "before": round(win_iai(ours, o, iai), 4), "add": []})
+        raw = o
+        n_iai, o, seen, table = iai_split(s, counts, o, sum(1 for v in on_site if s["g"] + " 柔剣" in v),
+                                          (iai or {}).get(s["g"], 0))
+        rows.append({"g": s["g"], "kind": s["kind"], "room": room, "ours": ours, "others": o, "both": both, "kenjo": n_kenjo, "iai": n_iai, "iai_seen": seen, "raw": raw, "iai_table": table,
+                     "before": round(win_iai(ours, o, n_iai), 4), "add": []})
     while True:
         cand = []
         for r in rows:

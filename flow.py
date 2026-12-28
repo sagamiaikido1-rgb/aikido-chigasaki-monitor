@@ -106,6 +106,18 @@ def read_doc(ym):
         return None
 
 
+def read_iai(ym):
+    """居合団体が柔剣道場に申し込む件数(管理画面で日曜ごとに入力。lottery_settings/iai_{年月})。→ {稽古枠: 0か1}
+    読めなければ全部0(見込みを高く出さない側)。"""
+    import register as rg
+    try:
+        d = rg.fs_get("iai_" + ym, rg.sign_in(), collection="lottery_settings") or {}
+        return {g: 1 if int(n or 0) >= 1 else 0 for g, n in (d.get("days") or {}).items()}
+    except Exception as e:
+        print(f"[注意] 居合団体の件数を読めませんでした({rg.err_text(e)})。0件として計算します")
+        return {}
+
+
 def rooms_of(doc):
     return {g: (v or {}).get("room") or "judo" for g, v in ((doc or {}).get("days") or {}).items()}
 
@@ -207,7 +219,7 @@ def cmd_check(today):
     rooms = rooms_of(doc)
     off = {g for g, v in ((doc or {}).get("days") or {}).items() if v and v.get("ok") is False}
     slots = [s for s in st["slots"] if s["g"] not in off]
-    rows = simple.propose(slots, current, counts, rooms=rooms)
+    rows = simple.propose(slots, current, counts, rooms=rooms, iai=read_iai(ym))
     st["check"] = {"at": now_text(), "counts": counts, "current": by_slot(current), "rows": rows, "failed": failed}
     low = [r for r in rows if r["add"]]
     sig = sorted([r["g"], len(r["add"])] for r in low)
@@ -222,7 +234,7 @@ def cmd_check(today):
     if decide:
         st["decide_sent"] = now_text()
         # 代表が件数を決めるときの他団体の数。これより後に増えた日は、夜に9件まで自動で足す(2026-12-10)
-        st["decide_others"] = {r["g"]: r["others"] for r in rows}
+        st["decide_others"] = {r["g"]: [r["raw"], r["iai_table"]] for r in rows}
     save_state(ym, st)
     y, m = st["year"], st["month"]
     if decide:
@@ -327,17 +339,20 @@ def cmd_auto(today, final):
     slots = [s for s in st["slots"] if s["g"] not in off]
     for i in failed:                                  # 読めなかったIDは使わない
         current[i] = {"x"} | {f"9999-{n}" for n in range(simple.CAP)}
+    iai = read_iai(ym)
     if final:
         # 2026-12-10 決定: 18時すぎ(代表が件数を決めたとき)より後に他団体の申込が増えた日は、
         # 見込みに関係なく、連盟の申込を1日9件まで自動で足す(締切直前の駆け込みへの備え)。×の日は足さない
-        base = st.get("decide_others") or {r["g"]: r["others"] for r in ((st.get("check") or {}).get("rows") or [])}
-        now_rows = {r["g"]: r for r in simple.propose(slots, current, counts, rooms=rooms, target=0)}
+        base = st.get("decide_others") or {r["g"]: [r.get("raw", r["others"]), r.get("iai_table", False)]
+                                             for r in ((st.get("check") or {}).get("rows") or [])}
+        base = {g: v if isinstance(v, list) else [v, False] for g, v in base.items()}
+        now_rows = {r["g"]: r for r in simple.propose(slots, current, counts, rooms=rooms, target=0, iai=iai)}
         up = [s for s in slots if s["kind"] != "日曜夜" and s["g"] in now_rows
-              and now_rows[s["g"]]["others"] > base.get(s["g"], 0)]
-        print("18時すぎより他団体が増えた日:", [(s["g"], base.get(s["g"], 0), now_rows[s["g"]]["others"]) for s in up])
+              and simple.others_up(now_rows[s["g"]], base.get(s["g"], [0, False]))]
+        print("18時すぎより他団体が増えた日:", [(s["g"], base.get(s["g"], [0])[0], now_rows[s["g"]]["raw"]) for s in up])
         want = {}
         if up:
-            for r in simple.propose(up, current, counts, rooms=rooms, target=0.9999):   # 見込みに関係なく9件まで
+            for r in simple.propose(up, current, counts, rooms=rooms, target=0.9999, iai=iai):   # 見込みに関係なく9件まで
                 if r["add"]:
                     want[r["g"]] = {"ok": True, "room": r["room"], "ids": r["add"]}
         by = "締切前の自動(他団体が増えた日を9件まで)"
@@ -362,7 +377,7 @@ def cmd_auto(today, final):
                 mine -= {g, g + " 柔剣"}
                 mine.add(simple.target_key(g, want[g], i))
         if not final15:
-            for r in simple.propose(slots, sim, counts, rooms=rooms, applied=current):
+            for r in simple.propose(slots, sim, counts, rooms=rooms, applied=current, iai=iai):
                 want[r["g"]]["ids"] = want[r["g"]]["ids"] + r["add"]
         by = "代表の決定(15日)" if final15 else "21時の自動"
     if final and not want:
