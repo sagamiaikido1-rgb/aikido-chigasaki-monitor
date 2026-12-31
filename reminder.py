@@ -83,11 +83,18 @@ def secured_lines(accounts_rows, year, month, who):
 
 
 def build_subject(accounts_rows, year, month, failed=()):
-    """メールの題目。することがない月は「確保済み」、ある月は「確認のお願い」。"""
+    """メールの題目。することがない月は「確保済み」、落選枠がある月は「空き検索を始めます」、ほかは「確認のお願い」。"""
     if nothing_to_do(accounts_rows, year, month, failed):
         n = len(secured_lines(accounts_rows, year, month, str))
         return f"【合気道】{month}月分 {n}枠 確保済み(申込は不要・お支払いのみ)"
-    return f"【合気道】{month}月分 確保した枠の確認のお願い(抽選申込ではありません)"
+    lost = lost_only_slots(accounts_rows, year, month)
+    bundles = bundle_only_slots(accounts_rows, year, month)
+    if lost:
+        more = "・柔剣道場の枠の確認" if bundles else ""
+        return f"【合気道】{month}月分 落選した{len(lost)}枠の空き検索を始めます{more}"
+    if bundles:
+        return f"【合気道】{month}月分 柔剣道場で確保した{len(bundles)}枠の確認のお願い"
+    return f"【合気道】{month}月分 抽選結果の確認のお願い"
 
 
 def build_reminder(accounts_rows, year, month, test=False, who=None, failed=()):
@@ -103,23 +110,23 @@ def build_reminder(accounts_rows, year, month, test=False, who=None, failed=()):
         return "\n".join(lines)
     bundles = bundle_only_slots(accounts_rows, year, month)
     lost = lost_only_slots(accounts_rows, year, month)
-    head = f"{month}月分の先着受付が始まる日のお知らせです。(今月の抽選申込とは別のお知らせです)"
+    if lost:
+        head = f"{month}月分の落選した{len(lost)}枠について、本日から空きの検索を始めます。"
+    elif bundles:
+        head = f"{month}月分の柔剣道場で確保した枠について、確認のお願いです。"
+    else:
+        head = f"{month}月分の抽選結果に、確認が必要なところがあります。下のまとめをご覧ください。"
     if test:
         head = "(テスト送信)" + head
-    lines = [head, ""]
-    lines.append(f"■ 柔剣道場のまま確保している枠 {len(bundles)}枠")
-    lines.append("   柔道場だけに取り直す(取消+柔道場のみ再予約)かどうか、ご確認ください。")
-    for k, ids in bundles:
-        lines.append(f"  {lc.label(k)}  総合体育館 柔剣道場  ({'、'.join(who(i) for i in ids)})")
-    if not bundles:
-        lines.append("  (なし)")
-    lines.append("")
-    lines.append(f"■ 全IDで落選している枠 {len(lost)}枠")
-    lines.append("   本日から、空きが出たらメールでお知らせします(1日2回確認)。")
-    for k in lost:
-        lines.append(f"  {lc.label(k)}")
-    if not lost:
-        lines.append("  (なし)")
+    lines = [head, "※ 今月の抽選申込とは別のお知らせです。"]
+    if lost:
+        lines += ["", f"■ 全IDで落選している枠 {len(lost)}枠",
+                  "   空きが出たらメールでお知らせします(1日2回確認)。それまでは何もしなくて大丈夫です。"]
+        lines += [f"  {lc.label(k)}" for k in lost]
+    if bundles:
+        lines += ["", f"■ 柔剣道場のまま確保している枠 {len(bundles)}枠",
+                  "   柔道場だけに取り直す(取消+柔道場のみ再予約)かどうか、ご確認ください。"]
+        lines += [f"  {lc.label(k)}  総合体育館 柔剣道場  ({'、'.join(who(i) for i in ids)})" for k, ids in bundles]
     body, _ = sm.build_report(accounts_rows, year, month, who=who)
     return "\n".join(lines) + "\n\n――― 参考:" + body
 
