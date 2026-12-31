@@ -504,7 +504,9 @@ def main():
                 for ids_ in adds.values():
                     for i in ids_:
                         used2[i] = used2.get(i, 0) + 1
-                for d, ids_ in competition_adds(ok_days, cur2, st["others"], remaining(sorted(st["used"]), used2)).items():
+                # 2026-12-31: 管理画面で件数を1件に減らせるようにしたため、他団体がいない日には足さない(2件に戻さない)
+                rivals = [d for d in ok_days if st["others"].get(d, 0) > 0]
+                for d, ids_ in competition_adds(rivals, cur2, st["others"], remaining(sorted(st["used"]), used2)).items():
                     adds.setdefault(d, []).extend(ids_)
                 note = "daily"
         done, lines = apply_all(browser, accounts, adds, mode) if adds else ({}, [])

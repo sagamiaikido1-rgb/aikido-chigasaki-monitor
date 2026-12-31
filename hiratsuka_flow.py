@@ -9,7 +9,7 @@
   - ほかの3団体は、1/2面を日曜ごとに1件だけ交代で。つまり毎週2件(残りは他団体が入ったときに足す分として持っておく。2026-12-12 代表了解。前は3団体とも毎週)
     昼が×の日は夕(17時)、夕も×なら夜(19時)。どれも×なら申し込まない
   - 残りの回数は持っておき、他団体の申込が入って見込みが95%を下回った日に、見込みがいちばん上がる申込を足す
-    (1/2面の団体の2件目か、連盟の全面の2件目。見込みの計算は win_chance。2026-12-05 「他団体の数だけ足す」から変更)
+    (足すのは1/2面だけ。連盟の全面は、他団体が入っても1つの日曜に1件まで。2026-12-31 決定。見込みの計算は win_chance。2026-12-05 「他団体の数だけ足す」から変更)
     足しても1つの日曜は4件まで(2026-12-12)
     他団体 = 同じ時間の(1/2面の全体 − こちら)と(全面の全体 − こちら)
   - 代表が管理画面「🗳 抽選申込」の平塚で○×を付けて「確定する」を押してから申し込む(確定のない月は申し込まない)
@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 JST = ZoneInfo("Asia/Tokyo")
 MONTHLY_LIMIT = 5
 PER_SLOT_LIMIT = 2
+FULL_PER_DAY = 1      # 全面は、他団体が入っても1つの日曜に1件まで(足すのは1/2面だけ。2026-12-31 決定)
 STARTS = ("15:00", "17:00", "19:00")          # 昼・夕・夜(昼が×なら夕、夕も×なら夜)
 SLOT_NAME = {"15:00": "昼", "17:00": "夕", "19:00": "夜"}
 FACE = {"half": "1/2面", "full": "全面"}
@@ -171,7 +172,7 @@ def chance_of(keys, oth):
 
 def compete_adds(days_ok, plan, current, others, rest, zenmen, target=TARGET):
     """見込みが target より低い日に、見込みがいちばん上がる申込を1件ずつ足す(見込みの低い日から順に)。
-    others は {日: {"half": 他団体の1/2面, "full": 他団体の全面}}。同じ団体の同じ枠は2件まで。"""
+    others は {日: {"half": 他団体の1/2面, "full": 他団体の全面}}。1/2面は同じ団体の同じ枠に2件まで、全面は1件まで。"""
     rest = dict(rest)
     now = {d: list((Counter(plan.get(d, [])) | Counter(current.get(d, []))).elements()) for d in days_ok if plan.get(d)}
     adds = {}
@@ -186,7 +187,7 @@ def compete_adds(days_ok, plan, current, others, rest, zenmen, target=TARGET):
                 if r <= 0:
                     continue
                 k = key(i, "full" if i in zenmen else "half")
-                if Counter(now[d])[k] >= PER_SLOT_LIMIT:
+                if Counter(now[d])[k] >= (FULL_PER_DAY if i in zenmen else PER_SLOT_LIMIT):
                     continue
                 p1 = chance_of(now[d] + [k], others.get(d, {}))
                 if p1 <= p0 + 1e-9:
@@ -211,6 +212,12 @@ def decided(doc, days):
     ok = [d for d in days if (doc["days"].get(d) or {}).get("ok", True) is not False]
     want = {d: list((doc["days"].get(d) or {}).get("items", [])) for d in ok}
     return ok, want
+
+
+def confirmed_plan(plan, want):
+    """いつもの案のうち、管理画面で確定した日は、確定した申込(件数を変えた分も)に置き換える(2026-12-31)。
+    使えない日(案が空)と、確定の中身が空の日は、案のまま。"""
+    return {d: (list(want[d]) if ks and want.get(d) else ks) for d, ks in plan.items()}
 
 
 def missing(want, current):
@@ -373,7 +380,8 @@ def load_rules():
 
 def save_plan(ym, st, ids, zenmen, doc):
     plan = base_plan(ids, zenmen, st["days"], st["slot"])
-    ok_days, _ = decided(doc, st["days"])
+    ok_days, want = decided(doc, st["days"])
+    plan = confirmed_plan(plan, want)
     ok_days = ok_days if ok_days is not None else [d for d in st["days"] if st["slot"].get(d)]
     rest = rest_after(ids, st["used"], plan, st["current"])
     adds = compete_adds(ok_days, plan, st["current"], st["split"], rest, zenmen)
@@ -505,7 +513,7 @@ def main():
             except Exception as e:
                 print(f"[注意] 団体名を管理画面に渡せませんでした({rg.err_text(e)})")
         ok_days, want = decided(doc, st["days"])
-        plan = base_plan(ids, zenmen, st["days"], st["slot"])
+        plan = confirmed_plan(base_plan(ids, zenmen, st["days"], st["slot"]), want)
         rest = rest_after(ids, st["used"], plan, st["current"])
         hint = compete_adds(ok_days or [], plan, st["current"], st["split"], rest, zenmen)
         adds, note = {}, ""
