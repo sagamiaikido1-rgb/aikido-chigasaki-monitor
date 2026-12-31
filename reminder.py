@@ -62,12 +62,48 @@ def lost_only_slots(accounts_rows, year, month):
     return sorted(k for k in lost if k not in secured)
 
 
-def build_reminder(accounts_rows, year, month, test=False, who=None):
+def nothing_to_do(accounts_rows, year, month, failed=()):
+    """取り直し・空き待ちの検討がいらない月か(確保済みがあり、柔剣道場だけの枠・落選枠・結果待ち・読めないIDがない)"""
+    if failed or bundle_only_slots(accounts_rows, year, month) or lost_only_slots(accounts_rows, year, month):
+        return False
+    kinds = [k for _i, rows in accounts_rows for r, k in zip(rows, sm.effective_kinds(rows))
+             if (r["year"], r["month"]) == (year, month)]
+    return any(k in ("当選", "予約") for k in kinds) and not any(k in ("抽選待ち", "その他") for k in kinds)
+
+
+def secured_lines(accounts_rows, year, month, who):
+    secured = {}
+    for idx, rows in accounts_rows:
+        for r, kind in zip(rows, sm.effective_kinds(rows)):
+            if (r["year"], r["month"]) == (year, month) and kind in ("当選", "予約"):
+                e = secured.setdefault(lc.slot_key(r), {"fac": r["facility"], "ids": set()})
+                e["ids"].add(idx)
+    return [f"  {lc.label(k)}  {e['fac']}  ({'、'.join(who(i) for i in sorted(e['ids']))})"
+            for k, e in sorted(secured.items())]
+
+
+def build_subject(accounts_rows, year, month, failed=()):
+    """メールの題目。することがない月は「確保済み」、ある月は「確認のお願い」。"""
+    if nothing_to_do(accounts_rows, year, month, failed):
+        n = len(secured_lines(accounts_rows, year, month, str))
+        return f"【合気道】{month}月分 {n}枠 確保済み(申込は不要・お支払いのみ)"
+    return f"【合気道】{month}月分 確保した枠の確認のお願い(抽選申込ではありません)"
+
+
+def build_reminder(accounts_rows, year, month, test=False, who=None, failed=()):
     if who is None:  # ログ用(番号だけ)
         who = lambda i: f"ID番号 {i}"  # noqa: E731
+    if nothing_to_do(accounts_rows, year, month, failed):
+        rows = secured_lines(accounts_rows, year, month, who)
+        lines = [("(テスト送信)" if test else "") + f"{month}月分は、次の{len(rows)}枠を確保済みです。", ""]
+        lines += rows
+        lines += ["", "新しく申し込む必要はありません。",
+                  "使用料のお支払いがまだの枠は、管理画面の「💰 支払い」タブでご確認ください。",
+                  "", "※ 今月の抽選申込とは別のお知らせです。"]
+        return "\n".join(lines)
     bundles = bundle_only_slots(accounts_rows, year, month)
     lost = lost_only_slots(accounts_rows, year, month)
-    head = f"{month}月分の先着受付が始まる日のお知らせです。"
+    head = f"{month}月分の先着受付が始まる日のお知らせです。(今月の抽選申込とは別のお知らせです)"
     if test:
         head = "(テスト送信)" + head
     lines = [head, ""]
@@ -127,16 +163,17 @@ def main():
         browser.close()
 
     test = force and today.day != 1
-    text = build_reminder(accounts_rows, year, month, test=test)
+    text = build_reminder(accounts_rows, year, month, test=test, failed=failed)
     names = {i: lc.GROUP_NAMES.get(uid, "") for (i, uid, _pw) in accounts}
-    mail = build_reminder(accounts_rows, year, month, test=test, who=lambda i: lc.who_label(i, names.get(i, "")))
+    mail = build_reminder(accounts_rows, year, month, test=test, failed=failed,
+                          who=lambda i: lc.who_label(i, names.get(i, "")))
     if failed:
         note = "\n\n※ 読み取れなかったID: {}\n  (このIDの結果は含まれていません)"
         text += note.format(", ".join(f"ID番号 {i}" for i in failed))
         mail += note.format("、".join(lc.who_label(i, names.get(i, "")) for i in failed))
     mail += "\n\n※ ( )内の数字は、システムに登録したIDの番号です。"
     print("\n" + text)  # ログには団体名を出さない(公開リポジトリのため)
-    ca.send_mail(f"【合気道】{month}月分 先着受付開始のお知らせ", mail)
+    ca.send_mail(build_subject(accounts_rows, year, month, failed), mail)
     print("メールを送信しました。")
     if failed:
         sys.exit(1)
